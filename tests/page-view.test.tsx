@@ -12,12 +12,11 @@ const researchNotes: api.Workspace = { name: "Research Notes", path: "/Users/me/
 
 let notes: Record<string, string>;
 
-/** An A4 page, as the backend draws it. */
-const a4 = (label = "page"): api.PagePicture => ({
-  svg: `<svg xmlns="http://www.w3.org/2000/svg"><title>${label}</title></svg>`,
-  width: 595,
-  height: 842,
-});
+/** An A4 page's size, as the backend says it. */
+const a4 = (): api.PagePicture => ({ width: 595, height: 842 });
+/** A note drawn as pages: each drawing has a number of its own (its pages' pictures are asked by it). */
+let drawings = 0;
+const drawnAs = (...pages: api.PagePicture[]): api.DrawnPages => ({ drawing: ++drawings, pages });
 
 beforeEach(() => {
   setUpFakeBackend();
@@ -25,7 +24,7 @@ beforeEach(() => {
   notes = { "Paper.typ": "= Attention\nA study.", "Todo.md": "# Todo" };
   vi.mocked(api.listFiles).mockResolvedValue([file("Paper.typ"), file("Todo.md")]);
   vi.mocked(api.readNote).mockImplementation(async (path) => notes[path]);
-  vi.mocked(api.renderPages).mockResolvedValue([a4()]);
+  vi.mocked(api.renderPages).mockImplementation(async () => drawnAs(a4()));
 });
 
 async function openNote(name: string) {
@@ -62,6 +61,19 @@ describe("The page view", () => {
     expect(await findPages()).toHaveLength(1);
     expect(api.renderPages).toHaveBeenCalledWith("= Attention\nA study.", expect.any(String));
     expect(editor).toBeInTheDocument();
+  });
+
+  it("while the pages are first drawn, it says so (rather than being blank)", async () => {
+    let drawn: (pages: api.DrawnPages) => void = () => {};
+    vi.mocked(api.renderPages).mockImplementation(() => new Promise((resolve) => (drawn = resolve)));
+    await openNote("Paper.typ");
+
+    await togglePagesFromTab();
+
+    expect(await within(pageView()!).findByRole("status")).toHaveTextContent("Drawing the pages…");
+    act(() => drawn(drawnAs(a4())));
+    await findPages();
+    expect(within(pageView()!).queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("while they're shown, the tab's menu offers Hide Preview", async () => {
@@ -102,13 +114,13 @@ describe("The page view", () => {
   });
 
   it("shows every page of the note, in order", async () => {
-    vi.mocked(api.renderPages).mockResolvedValue([a4(), a4(), a4()]);
+    vi.mocked(api.renderPages).mockImplementation(async () => drawnAs(a4(), a4(), a4()));
     await openNote("Paper.typ");
 
     await togglePagesFromTab();
 
     const pages = await findPages();
-    expect(pages.map((page) => page.getAttribute("alt"))).toEqual(["Page 1", "Page 2", "Page 3"]);
+    expect(pages.map((page) => page.getAttribute("aria-label"))).toEqual(["Page 1", "Page 2", "Page 3"]);
   });
 
   it("is remembered for the workspace", async () => {
@@ -308,7 +320,7 @@ describe("Scrolling together", () => {
   const PAGE = 842;
   beforeEach(() => {
     notes["Paper.typ"] = text;
-    vi.mocked(api.renderPages).mockResolvedValue([a4("one"), a4("two")]);
+    vi.mocked(api.renderPages).mockImplementation(async () => drawnAs(a4(), a4()));
     vi.mocked(api.pagePlaces).mockResolvedValue([
       { offset: 0, page: 0, y: 0 },
       { offset: text.indexOf("Second"), page: 1, y: 0 },
@@ -372,6 +384,18 @@ describe("Scrolling together", () => {
     await vi.waitFor(() => expect(column.scrollTop).toBe(text.indexOf("Second") * 2));
   });
 
+  it("the sharper pieces drawn over a page (zoomed in) aren't taken for pages", async () => {
+    const { pagesPane, column } = await openWithPages();
+    const piece = document.createElement("img");
+    piece.setAttribute("data-page-piece", "");
+    within(pagesPane).getByRole("img", { name: "Page 1" }).after(piece);
+
+    column.scrollTop = text.indexOf("Second") * 2;
+    fireEvent.scroll(column);
+
+    await vi.waitFor(() => expect(pagesPane.scrollTop).toBe(PAGE + 20));
+  });
+
   it("the switch turns it off, and on again", async () => {
     const { pagesPane, column } = await openWithPages();
     const toggle = within(screen.getByRole("region", { name: "Pages" })).getByRole("button", { name: "Sync scrolling" });
@@ -425,6 +449,244 @@ describe("Zooming the pages", () => {
     // (Images are held to their box's width by the app's base styles, which the test browser
     // doesn't have: a page isn't, or zooming in would fit it back to the pane.)
     expect(page).toHaveClass("max-w-none");
+  });
+
+  it("while pinching, the pages are stretched as they're shown (not drawn again at each step)", async () => {
+    const pages = await pagesShown();
+    const scroller = pages.querySelector<HTMLElement>("[data-pages-scroller]")!;
+    const content = scroller.firstElementChild as HTMLElement;
+
+    fireEvent.wheel(scroller, { deltaY: -100, ctrlKey: true, clientX: 100, clientY: 100 });
+
+    expect(content.style.willChange).toBe("transform");
+    expect(await within(pages).findByText("125%")).toBeInTheDocument();
+    expect(content.style.willChange).toBe("");
+  });
+
+  it("what's under the pointer when the pinch ends stays under it, even if the pointer moved while pinching", async () => {
+    const pages = await pagesShown();
+    await userEvent.click(within(pages).getByRole("button", { name: "Zoom in" }));
+    const scroller = pages.querySelector<HTMLElement>("[data-pages-scroller]")!;
+    scroller.scrollLeft = 0;
+    scroller.scrollTop = 0;
+    // (The page at the pane's top left, as big as it's shown.)
+    const page = within(pages).getByRole("img", { name: "Page 1" });
+    vi.spyOn(page, "getBoundingClientRect").mockImplementation(() => {
+      const width = parseFloat(page.style.width);
+      return { left: 0, top: 0, width, height: (width * 842) / 595, right: width, bottom: (width * 842) / 595 } as DOMRect;
+    });
+
+    fireEvent.wheel(scroller, { deltaY: -100, ctrlKey: true, clientX: 100, clientY: 100 });
+    fireEvent.wheel(scroller, { deltaY: -100, ctrlKey: true, clientX: 300, clientY: 400 });
+    expect(await within(pages).findByText("195%")).toBeInTheDocument();
+
+    // (The point at 300, 400 on the page, 1.25 × 1.5625 bigger now, scrolled back under the pointer.)
+    const bigger = 1.95 / 1.25;
+    expect(scroller.scrollLeft).toBeCloseTo(300 * bigger - 300, 0);
+    expect(scroller.scrollTop).toBeCloseTo(400 * bigger - 400, 0);
+  });
+
+  it("in Safari, the wheel events a pinch sends too don't end it early (the zoom would jump)", async () => {
+    const pages = await pagesShown();
+    const scroller = pages.querySelector<HTMLElement>("[data-pages-scroller]")!;
+    const gesture = (type: string, scale: number) => {
+      const event = new Event(type, { cancelable: true });
+      Object.assign(event, { scale, clientX: 100, clientY: 100 });
+      fireEvent(scroller, event);
+    };
+
+    gesture("gesturestart", 1);
+    fireEvent.wheel(scroller, { deltaY: -10, ctrlKey: true, clientX: 100, clientY: 100 });
+    await new Promise((done) => setTimeout(done, 250));
+    gesture("gesturechange", 1.5);
+    gesture("gestureend", 1.5);
+
+    expect(await within(pages).findByText("150%")).toBeInTheDocument();
+  });
+
+  it("each page is drawn on a canvas: its pixels stay on the graphics card while it's stretched and moved (a picture's would be decoded again, and blank meanwhile)", async () => {
+    const pages = await pagesShown();
+
+    const page = within(pages).getByRole("img", { name: "Page 1" });
+    expect(page.tagName).toBe("CANVAS");
+    await vi.waitFor(() => expect(page).toHaveAttribute("data-picture"));
+  });
+
+  it("each page is a layer of its own for the graphics card: zooming and scrolling move and stretch it, never paint it again", async () => {
+    const pages = await pagesShown();
+    const page = within(pages).getByRole("img", { name: "Page 1" });
+
+    expect(page.style.willChange).toBe("transform");
+    // (A picture with a background or a shadow is painted, rather than handed to the graphics card as it is.)
+    expect(page.className).not.toMatch(/\bbg-|shadow/);
+    expect(page.parentElement).toHaveClass("bg-white");
+  });
+
+  it("each page is a picture Typst draws at the size it's shown", async () => {
+    const pages = await pagesShown();
+
+    // (Points to CSS pixels: 4 / 3, at 100%.)
+    await vi.waitFor(() => expect(api.pagePicture).toHaveBeenCalledWith(drawings, 0, 4 / 3));
+    await vi.waitFor(() => expect(within(pages).getByRole("img", { name: "Page 1" })).toHaveAttribute("data-picture"));
+  });
+
+  it("zooming stretches the page's picture at once, and has it drawn sharp at the new size a moment later", async () => {
+    const pages = await pagesShown();
+    await vi.waitFor(() => expect(within(pages).getByRole("img", { name: "Page 1" })).toHaveAttribute("data-picture"));
+    const before = within(pages).getByRole("img", { name: "Page 1" }).getAttribute("data-picture");
+    vi.mocked(api.pagePicture).mockClear();
+
+    await userEvent.click(within(pages).getByRole("button", { name: "Zoom in" }));
+
+    expect(within(pages).getByRole("img", { name: "Page 1" }).getAttribute("data-picture")).toBe(before);
+    await vi.waitFor(() => expect(api.pagePicture).toHaveBeenCalledWith(drawings, 0, (4 / 3) * 1.25));
+  });
+
+  it("zooming several times quickly has the page drawn once, at the last zoom", async () => {
+    const pages = await pagesShown();
+    await vi.waitFor(() => expect(api.pagePicture).toHaveBeenCalled());
+    vi.mocked(api.pagePicture).mockClear();
+
+    await userEvent.click(within(pages).getByRole("button", { name: "Zoom in" }));
+    await userEvent.click(within(pages).getByRole("button", { name: "Zoom in" }));
+
+    await vi.waitFor(() => expect(api.pagePicture).toHaveBeenCalledWith(drawings, 0, (4 / 3) * 1.5));
+    expect(api.pagePicture).toHaveBeenCalledTimes(1);
+  });
+
+  it("while it's drawn again after typing, the pages stay shown as they were until the new pictures come", async () => {
+    const pages = await pagesShown();
+    await vi.waitFor(() => expect(within(pages).getByRole("img", { name: "Page 1" })).toHaveAttribute("data-picture"));
+    const before = within(pages).getByRole("img", { name: "Page 1" }).getAttribute("data-picture");
+    let pictured: (bytes: ArrayBuffer) => void = () => {};
+    vi.mocked(api.pagePicture).mockClear();
+    vi.mocked(api.pagePicture).mockImplementation(() => new Promise((resolve) => (pictured = resolve)));
+    const drawnBefore = drawings;
+
+    const editor = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Paper.typ" }).closest<HTMLElement>(".cm-editor")!)!;
+    act(() => editor.dispatch({ changes: { from: editor.state.doc.length, insert: " More." } }));
+    await vi.waitFor(() => expect(api.pagePicture).toHaveBeenCalledWith(drawnBefore + 1, 0, expect.any(Number)));
+
+    expect(within(pages).getByRole("img", { name: "Page 1" }).getAttribute("data-picture")).toBe(before);
+    await act(async () => pictured(new Uint8Array([1, 2, 3]).buffer));
+    await vi.waitFor(() => expect(within(pages).getByRole("img", { name: "Page 1" }).getAttribute("data-picture")).not.toBe(before));
+  });
+
+  describe("zoomed in past what a whole page's picture can hold sharp (it would be huge, and slow to draw)", () => {
+    /** The most pixels per point a whole A4 page is drawn at (4 million pixels). */
+    const most = Math.sqrt(4_000_000 / (595 * 842));
+    /** At 300%: points to the screen's pixels (4 / 3 × 3), and a piece's side in points (1024 pixels). */
+    const sharp = 4;
+    const side = 1024 / sharp;
+
+    /** Zooms to 300%, with the pane 600 pixels square and the page's top left at its top left. */
+    async function zoomedIn() {
+      const pages = await pagesShown();
+      const scroller = pages.querySelector<HTMLElement>("[data-pages-scroller]")!;
+      vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 600, right: 600, bottom: 600 } as DOMRect);
+      const page = within(pages).getByRole("img", { name: "Page 1" });
+      const at = { top: 0 };
+      vi.spyOn(page, "getBoundingClientRect").mockImplementation(() => {
+        const width = A4 * 3, height = ((842 * 4) / 3) * 3;
+        return { left: 0, top: at.top, width, height, right: width, bottom: at.top + height } as DOMRect;
+      });
+      for (let i = 0; i < 4; i++) await userEvent.click(within(pages).getByRole("button", { name: "Zoom in" }));
+      expect(within(pages).getByText("300%")).toBeInTheDocument();
+      /** Scrolls the pages down by some pixels. */
+      const scrollBy = (pixels: number) => {
+        at.top -= pixels;
+        fireEvent.scroll(scroller);
+      };
+      return { pages, scrollBy };
+    }
+
+    it("the part of the page in view is drawn sharp, in pieces over the page", async () => {
+      const { pages } = await zoomedIn();
+
+      await vi.waitFor(() => expect(api.pagePiece).toHaveBeenCalledWith(drawings, 0, sharp, 0, 0, side, side));
+      await vi.waitFor(() => expect(pages.querySelector("[data-page-piece]")).toHaveAttribute("data-picture"));
+      expect(pages.querySelector("[data-page-piece]")).toHaveStyle({ left: "0%", top: "0%", width: `${(side / 595) * 100}%` });
+    });
+
+    it("the whole page isn't drawn that big: only as big as it can be quickly", async () => {
+      await zoomedIn();
+
+      await vi.waitFor(() => expect(api.pagePiece).toHaveBeenCalled());
+      await vi.waitFor(() => expect(api.pagePicture).toHaveBeenCalledWith(drawings, 0, most));
+      expect(vi.mocked(api.pagePicture).mock.calls.every(([, , scale]) => scale <= most)).toBe(true);
+    });
+
+    it("pieces out of view aren't drawn", async () => {
+      await zoomedIn();
+      await vi.waitFor(() => expect(api.pagePiece).toHaveBeenCalled());
+      await new Promise((done) => setTimeout(done, 50));
+
+      expect(api.pagePiece).toHaveBeenCalledTimes(1);
+    });
+
+    it("scrolling to another part of the page draws the pieces there", async () => {
+      const { scrollBy } = await zoomedIn();
+      await vi.waitFor(() => expect(api.pagePiece).toHaveBeenCalled());
+
+      // (Down 1100 pixels: 275 points, in the second row of pieces.)
+      scrollBy(1100);
+
+      await vi.waitFor(() => expect(api.pagePiece).toHaveBeenCalledWith(drawings, 0, sharp, 0, side, side, side));
+    });
+
+    it("zoomed back out, the pieces go (the page's picture is sharp enough again)", async () => {
+      const { pages } = await zoomedIn();
+      await vi.waitFor(() => expect(pages.querySelector("[data-page-piece]")).not.toBeNull());
+
+      await userEvent.click(within(pages).getByRole("button", { name: "Fit width" }));
+
+      await vi.waitFor(() => expect(pages.querySelector("[data-page-piece]")).toBeNull());
+    });
+  });
+
+  it("the zoom buttons glide to the new size, rather than jumping", async () => {
+    const pages = await pagesShown();
+    const content = pages.querySelector<HTMLElement>("[data-pages-scroller]")!.firstElementChild as HTMLElement;
+    const animate = vi.fn();
+    content.animate = animate;
+
+    await userEvent.click(within(pages).getByRole("button", { name: "Zoom in" }));
+
+    // (Shown at 125% at once, and stretched from how big it was, 100%.)
+    expect(animate).toHaveBeenCalledWith([{ transform: "scale(0.8)" }, { transform: "scale(1)" }], expect.objectContaining({ duration: expect.any(Number) }));
+  });
+
+  it("a pinch's end doesn't glide: the pages are already shown at that size", async () => {
+    const pages = await pagesShown();
+    const content = pages.querySelector<HTMLElement>("[data-pages-scroller]")!.firstElementChild as HTMLElement;
+    const animate = vi.fn();
+    content.animate = animate;
+
+    fireEvent.wheel(pages.querySelector("[data-pages-scroller]")!, { deltaY: -100, ctrlKey: true, clientX: 100, clientY: 100 });
+
+    expect(await within(pages).findByText("125%")).toBeInTheDocument();
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it("pages far from the view aren't drawn, and let go of their pictures (each holds its pixels on the graphics card)", async () => {
+    vi.mocked(api.renderPages).mockImplementation(async () => drawnAs(a4(), a4()));
+    const pages = await pagesShown();
+    const scroller = pages.querySelector<HTMLElement>("[data-pages-scroller]")!;
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 600, right: 600, bottom: 600 } as DOMRect);
+    const second = within(pages).getByRole("img", { name: "Page 2" });
+    const at = { top: 700 };
+    vi.spyOn(second, "getBoundingClientRect").mockImplementation(() => ({ left: 0, top: at.top, width: 600, height: 850, right: 600, bottom: at.top + 850 }) as DOMRect);
+    await vi.waitFor(() => expect(second).toHaveAttribute("data-picture"));
+
+    // (Scrolled far down: the second page far above the view.)
+    vi.mocked(api.pagePicture).mockClear();
+    at.top = -5000;
+    fireEvent.scroll(scroller);
+    await vi.waitFor(() => expect(second).not.toHaveAttribute("data-picture"));
+    fireEvent.scroll(scroller);
+    await new Promise((done) => setTimeout(done, 50));
+
+    expect(api.pagePicture).not.toHaveBeenCalledWith(drawings, 1, expect.any(Number));
   });
 
   it("fit width goes back to fitting the pane", async () => {

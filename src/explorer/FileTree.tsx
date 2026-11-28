@@ -5,6 +5,7 @@ import {
   mdiFileImageOutline,
   mdiFileOutline,
   mdiFilePdfBox,
+  mdiNotebookOutline,
   mdiDraw,
   mdiFileTableOutline,
   mdiFolderOpenOutline,
@@ -143,8 +144,8 @@ export function FileTree(props: Props) {
   );
 }
 
-/** Files the app opens itself: notes, PDFs and boards. */
-export const opens = (path: string) => !!noteFormat(path) || /\.(pdf|canvas)$/i.test(path);
+/** Files the app opens itself: notes, PDFs, boards and Jupyter notebooks. */
+export const opens = (path: string) => !!noteFormat(path) || /\.(pdf|canvas|ipynb)$/i.test(path);
 
 /** The space where a folder has its chevron, then the file's icon. */
 function FileLabel({ name }: { name: string }) {
@@ -296,6 +297,8 @@ function fileIcon(name: string) {
       return mdiFilePdfBox;
     case "canvas":
       return mdiDraw;
+    case "ipynb":
+      return mdiNotebookOutline;
     case "csv":
     case "tsv":
     case "xlsx":

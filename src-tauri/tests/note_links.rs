@@ -275,3 +275,35 @@ mod zotero_papers_with_annotations {
         assert!(marginalia_lib::links::zotero_papers_with_annotations(workspace.path()).is_empty());
     }
 }
+
+mod notebooks_in_the_graph {
+    use super::*;
+
+    #[test]
+    fn a_note_linking_to_a_jupyter_notebook_links_to_it() {
+        let workspace = workspace_with(&[
+            ("Ideas.typ", "See #link(\"Guides/guide.ipynb#Batching\")[the guide]."),
+            ("Reading.md", "[cell](Guides/guide.ipynb#cell=3)"),
+            ("Guides/guide.ipynb", r#"{"cells": []}"#),
+        ]);
+
+        assert_eq!(links(&workspace), vec![pair("Ideas.typ", "Guides/guide.ipynb"), pair("Reading.md", "Guides/guide.ipynb")]);
+    }
+
+    #[test]
+    fn links_in_a_notebooks_text_cells_are_links_from_it() {
+        let workspace = workspace_with(&[
+            (
+                "Guides/guide.ipynb",
+                r#"{"cells": [
+                    {"cell_type": "markdown", "source": ["See [the next one](next.ipynb) and ", "[my notes](../Ideas.md)."]},
+                    {"cell_type": "code", "source": "x = '[not a link](Other.md)'", "outputs": []}
+                ]}"#,
+            ),
+            ("Guides/next.ipynb", r#"{"cells": []}"#),
+            ("Ideas.md", ""),
+        ]);
+
+        assert_eq!(links(&workspace), vec![pair("Guides/guide.ipynb", "Guides/next.ipynb"), pair("Guides/guide.ipynb", "Ideas.md")]);
+    }
+}

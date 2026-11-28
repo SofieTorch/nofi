@@ -1,6 +1,7 @@
 // Reading PDFs with pdf.js: what the PDF reader needs, kept apart so the rest doesn't depend on it.
 
 import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist";
+import * as api from "../api";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 import { entryAt, figureName, figureRegion, inPdfFonts, isFigureLink, joinTextItems, readTextContent, readTextItems, type Region, spaceSpread, type TextContent } from "./pdfText";
@@ -31,6 +32,42 @@ export type PdfPage = {
 
 /** What's being drawn on each canvas, and laid out in each text layer, so it can be stopped. */
 const drawing = new WeakMap<HTMLCanvasElement, { cancel: () => void }>();
+
+// Pages are drawn a few at a time (by the app, off the window's thread), the ones nearest the view
+// first (drawn all at once, the page being read waited for the others, and came out sharp last).
+const waiting: { canvas: HTMLCanvasElement; start: () => Promise<unknown>; drop: () => void }[] = [];
+const DRAWN_AT_ONCE = 3;
+let drawingNow = 0;
+/** The most pixels a page is drawn with (what the window shows as one picture). */
+const MOST_PIXELS = 16_000_000;
+/** How far an element is from the window's view (0 if it's in it). */
+function distanceFromView(element: Element) {
+  const box = element.getBoundingClientRect();
+  return box.bottom < 0 ? -box.bottom : box.top > window.innerHeight ? box.top - window.innerHeight : 0;
+}
+function drawNext() {
+  if (drawingNow >= DRAWN_AT_ONCE || !waiting.length) return;
+  let nearest = 0;
+  const distances = waiting.map((job) => distanceFromView(job.canvas));
+  distances.forEach((distance, i) => {
+    if (distance < distances[nearest]) nearest = i;
+  });
+  const [job] = waiting.splice(nearest, 1);
+  drawingNow++;
+  job.start().finally(() => {
+    drawingNow--;
+    drawNext();
+  });
+  drawNext();
+}
+/** Draws a canvas in its turn; a newer drawing of it replaces one still waiting. */
+function inTurn(canvas: HTMLCanvasElement, draw: () => Promise<void>): Promise<void> {
+  for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i].canvas === canvas) waiting.splice(i, 1)[0].drop();
+  return new Promise<void>((resolve, reject) => {
+    waiting.push({ canvas, start: () => draw().then(resolve, reject), drop: resolve });
+    drawNext();
+  });
+}
 const layingOut = new WeakMap<HTMLElement, { cancel: () => void }>();
 
 /** What a PDF says about itself (often missing or wrong: the user can fix it in the note). */
@@ -64,6 +101,11 @@ export type PdfDocument = {
 };
 
 export async function openPdf(bytes: ArrayBuffer): Promise<PdfDocument> {
+  // (A copy for the app: pdf.js takes the bytes it's given away to its worker.)
+  const forApp = bytes.slice(0);
+  /** The PDF opened in the app, to draw its pages: once, when a page is first drawn (not to search it); null if the app can't. */
+  let inApp: Promise<number | null> | undefined;
+  const opened = () => (inApp ??= api.openPdfPages(forApp).catch(() => null));
   const loading = getDocument({ data: new Uint8Array(bytes) });
   const document = await loading.promise;
   /** Where a link in the PDF (in its contents, or on a page) goes (named, or written out): its page, and how far down it, if they can be found. */
@@ -87,7 +129,14 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDocument> {
   };
   return {
     pages: document.numPages,
-    close: () => void loading.destroy(),
+    close: () => {
+      void loading.destroy();
+      void inApp
+        ?.then((pdf) => {
+          if (pdf !== null) return api.closePdfPages(pdf);
+        })
+        .catch(() => {});
+    },
     info: async () => {
       const { info } = (await document.getMetadata()) as { info: Record<string, unknown> };
       const text = (key: string) => (typeof info[key] === "string" && (info[key] as string).trim()) || undefined;
@@ -130,8 +179,13 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDocument> {
           .map((p) => p.str)
           .join(" ");
       };
-      /** Done once the page's fonts are loaded (drawing it loads them). */
-      let fontsLoaded: Promise<unknown> = Promise.resolve();
+      /** Done once the page's fonts are loaded, for its text: pdf.js loads them as it reads the page, without drawing it. */
+      let fontsLoaded: Promise<unknown> | undefined;
+      const fonts = () =>
+        (fontsLoaded ??= page
+          .getOperatorList()
+          .then(() => globalThis.document?.fonts?.ready)
+          .catch(() => {}));
       return {
         width: base.width,
         height: base.height,
@@ -182,25 +236,63 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDocument> {
           );
           return links.filter((link): link is PdfLink => link !== null);
         },
-        draw: async (canvas, scale) => {
+        draw: (canvas, scale) => {
           drawing.get(canvas)?.cancel();
-          const viewport = page.getViewport({ scale });
-          const ratio = window.devicePixelRatio || 1;
-          canvas.width = Math.floor(viewport.width * ratio);
-          canvas.height = Math.floor(viewport.height * ratio);
-          canvas.style.width = `${viewport.width}px`;
-          canvas.style.height = `${viewport.height}px`;
-          const task = page.render({ canvas, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });
-          drawing.set(canvas, task);
-          fontsLoaded = task.promise.catch(() => {});
-          try {
-            await task.promise;
-          } catch (error) {
-            // (Stopped on purpose: not a problem.)
-            if ((error as Error)?.name !== "RenderingCancelledException") throw error;
-          } finally {
-            if (drawing.get(canvas) === task) drawing.delete(canvas);
-          }
+          let task: { promise: Promise<unknown>; cancel: () => void } | null = null;
+          let stopped = false;
+          const handle = {
+            cancel: () => {
+              stopped = true;
+              task?.cancel();
+            },
+          };
+          drawing.set(canvas, handle);
+          const drawn = inTurn(canvas, async () => {
+            if (stopped) return;
+            const ratio = window.devicePixelRatio || 1;
+            // Drawn by the app (off the window's thread); by pdf.js if the app can't.
+            const pdf = await opened();
+            if (stopped) return;
+            if (pdf !== null && typeof createImageBitmap === "function") {
+              try {
+                const pixels = Math.min(scale * ratio, Math.sqrt(MOST_PIXELS / (base.width * base.height)));
+                const bytes = await api.pdfPagePicture(pdf, number, pixels);
+                const picture = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+                // (Put in at once: what was there stays shown meanwhile, stretched at a new zoom.)
+                if (!stopped && drawing.get(canvas) === handle) {
+                  canvas.width = picture.width;
+                  canvas.height = picture.height;
+                  canvas.getContext("2d")?.drawImage(picture, 0, 0);
+                }
+                picture.close();
+                if (drawing.get(canvas) === handle) drawing.delete(canvas);
+                return;
+              } catch {
+                if (stopped) return;
+              }
+            }
+            const viewport = page.getViewport({ scale });
+            // Drawn apart, then put in at once: what was there stays shown meanwhile (stretched, at a
+            // new zoom), rather than the page going blank.
+            const drawnOn = canvas.ownerDocument.createElement("canvas");
+            drawnOn.width = Math.floor(viewport.width * ratio);
+            drawnOn.height = Math.floor(viewport.height * ratio);
+            task = page.render({ canvas: drawnOn, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });
+            try {
+              await task.promise;
+              if (drawing.get(canvas) === handle) {
+                canvas.width = drawnOn.width;
+                canvas.height = drawnOn.height;
+                canvas.getContext("2d")?.drawImage(drawnOn, 0, 0);
+              }
+            } catch (error) {
+              // (Stopped on purpose: not a problem.)
+              if ((error as Error)?.name !== "RenderingCancelledException") throw error;
+            } finally {
+              if (drawing.get(canvas) === handle) drawing.delete(canvas);
+            }
+          });
+          return drawn;
         },
         text: async (container, scale) => {
           layingOut.get(container)?.cancel();
@@ -209,7 +301,7 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDocument> {
           // Laid out in the PDF's own fonts, once drawing the page has loaded them (see `inPdfFonts`).
           let stopped = false;
           layingOut.set(container, { cancel: () => (stopped = true) });
-          const [content] = await Promise.all([readTextContent(page.streamTextContent() as ReadableStream<Partial<TextContent>>), fontsLoaded]);
+          const [content] = await Promise.all([readTextContent(page.streamTextContent() as ReadableStream<Partial<TextContent>>), fonts()]);
           if (stopped) return;
           const layer = new TextLayer({ textContentSource: inPdfFonts(content) as never, container, viewport: page.getViewport({ scale }) });
           layingOut.set(container, layer);
@@ -237,6 +329,7 @@ export async function openPdf(bytes: ArrayBuffer): Promise<PdfDocument> {
  * the words, so highlights and selections do too. (Measured all at once, then changed.)
  */
 function spreadOverSpaces(container: HTMLElement) {
+  const scale = Number.parseFloat(container.style.getPropertyValue("--total-scale-factor")) || 1;
   const inverse = 1 / (Number.parseFloat(getComputedStyle(container).getPropertyValue("--min-font-size")) || 1);
   const lines = [...container.querySelectorAll<HTMLElement>("span")].filter(
     (span) => span.style.getPropertyValue("--scale-x") && !span.style.getPropertyValue("--rotate") && span.textContent?.includes(" "),
@@ -251,7 +344,8 @@ function spreadOverSpaces(container: HTMLElement) {
       stretch: stretches[i],
       fontSize: boxes[i].height / inverse,
     });
+    // (In the page's units, so it follows the zoom: the text is rescaled, not laid out again.)
     if (spread === null) span.style.setProperty("--scale-x", String(stretches[i]));
-    else span.style.wordSpacing = `${spread}px`;
+    else span.style.wordSpacing = `calc(var(--total-scale-factor) * ${spread / scale}px)`;
   });
 }

@@ -402,6 +402,25 @@ describe("Clicking a link to a note", () => {
     expect(screen.getByRole("textbox", { name: "Paper.typ" })).toBeInTheDocument();
   });
 
+  it.each([
+    ["a Typst link", "Paper.typ", 'See #link("https://www.tensorflow.org/guide/data")[tf.data].', "tf.data"],
+    ["a Typst link showing its address", "Paper.typ", 'See #link("https://www.tensorflow.org/guide/data").', "https://www.tensorflow.org/guide/data"],
+    ["an address written in Typst", "Paper.typ", "See https://www.tensorflow.org/guide/data here.", "https://www.tensorflow.org/guide/data"],
+    ["a Typst link showing the address as its text", "Paper.typ", 'See #link("https://www.tensorflow.org/guide/data")[https://www.tensorflow.org/guide/data].', "https://www.tensorflow.org/guide/data"],
+    ["a Markdown link", "Ideas.md", "See [tf.data](https://www.tensorflow.org/guide/data).", "tf.data"],
+    ["a Markdown address in <>", "Ideas.md", "See <https://www.tensorflow.org/guide/data>.", "https://www.tensorflow.org/guide/data"],
+  ])("a website's address opens as written, in %s", async (_kind, note, written, shown) => {
+    notes[note] = written;
+    const { editor } = await openNote(note);
+
+    // (An address shown as it is can be in pieces: the innermost element with its words is clicked.)
+    const words = shown.startsWith("https") ? "tensorflow" : shown;
+    const holding = [...editor.querySelectorAll("*")].filter((e) => e.textContent!.includes(words) && ![...e.children].some((c) => c.textContent!.includes(words)));
+    fireEvent.mouseDown(holding[0], { button: 0 });
+
+    await vi.waitFor(() => expect(api.openUrl).toHaveBeenCalledWith("https://www.tensorflow.org/guide/data"));
+  });
+
   it("a link to a PDF opens it in the PDF reader", async () => {
     notes["Paper.typ"] = 'See #link("Papers/attention.pdf")[the paper].';
     const { editor } = await openNote();

@@ -51,6 +51,16 @@ function loadParser(language: string) {
   );
 }
 
+/** A language's parser, once it's loaded (null if CodeMirror doesn't know the language). */
+export async function parserNamed(language: string): Promise<Parser | null> {
+  const name = language.toLowerCase();
+  loadParser(name);
+  const loading = parsers.get(name);
+  if (loading instanceof Promise) await loading;
+  const loaded = parsers.get(name);
+  return loaded instanceof Promise ? null : (loaded ?? null);
+}
+
 /** Every language CodeMirror knows, by name, for the language menu. */
 const LANGUAGE_NAMES = languages.map((language) => language.name).sort((a, b) => a.localeCompare(b));
 const PLAIN = "Plain text";

@@ -10,6 +10,8 @@ mod menu;
 pub mod notes;
 pub mod page_settings;
 pub mod pages;
+pub mod pdf_pages;
+pub mod pictures;
 pub mod problems;
 pub mod properties;
 pub mod search;
@@ -29,8 +31,64 @@ use tauri::{AppHandle, Manager, State};
 use workspace::{Settings, Workspace, WorkspaceError};
 
 /// The open note drawn as pages, kept so clicks on its pages can be traced back to its text.
+/// The note last drawn as pages, and which drawing it is (a page's picture is of that drawing).
 #[derive(Default)]
-struct OpenPages(Mutex<Option<pages::Pages>>);
+struct OpenPages(Mutex<Option<(u64, std::sync::Arc<pages::Pages>)>>);
+
+impl OpenPages {
+    /// The pages of `drawing`, if it's still the last one drawn (held apart, so pictures of them
+    /// are drawn without holding the others up: several at once).
+    fn of(&self, drawing: u64) -> Result<std::sync::Arc<pages::Pages>, String> {
+        match self.0.lock().unwrap().as_ref() {
+            None => Err("No note is drawn.".into()),
+            Some((last, _)) if *last != drawing => Err("The note was drawn again.".into()),
+            Some((_, pages)) => Ok(pages.clone()),
+        }
+    }
+}
+
+/// The PDFs open in the reader, to draw their pages (by a number each, given when it's opened).
+#[derive(Default)]
+struct OpenPdfs(Mutex<(u64, std::collections::HashMap<u64, std::sync::Arc<pdf_pages::PdfPages>>)>);
+
+/// Opens a PDF (its bytes, sent as they are) to draw its pages: its number, to ask for them by.
+/// An error if it can't be drawn here (one with a password): the reader then draws it itself.
+#[tauri::command]
+async fn open_pdf_pages(pdfs: State<'_, OpenPdfs>, request: tauri::ipc::Request<'_>) -> Result<u64, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No PDF was sent.".into()) };
+    let bytes = bytes.clone();
+    let pdf = tauri::async_runtime::spawn_blocking(move || pdf_pages::PdfPages::open(bytes)).await.map_err(|e| e.to_string())??;
+    let mut open = pdfs.0.lock().unwrap();
+    open.0 += 1;
+    let number = open.0;
+    open.1.insert(number, std::sync::Arc::new(pdf));
+    Ok(number)
+}
+
+/// Page `page` (from 1) of an open PDF, as a PNG picture with `scale` pixels per point (drawn off
+/// the window's thread, several at once).
+#[tauri::command]
+async fn pdf_page_picture(pdfs: State<'_, OpenPdfs>, pdf: u64, page: usize, scale: f64) -> Result<tauri::ipc::Response, String> {
+    let pages = pdfs.0.lock().unwrap().1.get(&pdf).cloned().ok_or("That PDF isn't open.")?;
+    let png = tauri::async_runtime::spawn_blocking(move || pages.picture(page, scale as f32))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("That page can't be drawn.")?;
+    Ok(tauri::ipc::Response::new(png))
+}
+
+/// Lets go of an open PDF (closed in the reader).
+#[tauri::command]
+fn close_pdf_pages(pdfs: State<'_, OpenPdfs>, pdf: u64) {
+    pdfs.0.lock().unwrap().1.remove(&pdf);
+}
+
+/// A note drawn as pages: which drawing it is (to ask for its pages' pictures), and their sizes.
+#[derive(serde::Serialize)]
+struct DrawnPages {
+    drawing: u64,
+    pages: Vec<pages::PageSize>,
+}
 
 /// The folder of the workspace that's open right now, if any.
 #[derive(Default)]
@@ -632,21 +690,59 @@ fn save_show_pages(
     Ok(())
 }
 
-/// Draws a Typst note as pages. Async, so drawing never blocks the window.
+/// Draws a Typst note as pages: says their sizes (their pictures are asked for one by one, as
+/// they're shown: `page_picture`). Async, so drawing never blocks the window.
 #[tauri::command]
 async fn render_pages(
     open: State<'_, OpenPages>,
     current: State<'_, CurrentWorkspace>,
     note: String,
     path: Option<String>,
-) -> Result<Vec<pages::PagePicture>, String> {
+) -> Result<DrawnPages, String> {
+    static DRAWINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let drawn = match (path, current.path()) {
         (Some(path), Ok(workspace)) => pages::render_pages_at(&note, &workspace, &path)?,
         _ => pages::render_pages(&note)?,
     };
-    let pictures = drawn.pictures();
-    *open.0.lock().unwrap() = Some(drawn);
-    Ok(pictures)
+    let drawing = DRAWINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let sizes = drawn.sizes();
+    *open.0.lock().unwrap() = Some((drawing, std::sync::Arc::new(drawn)));
+    Ok(DrawnPages { drawing, pages: sizes })
+}
+
+/// A page of the note last drawn, as a PNG picture with `scale` pixels per point; an error if
+/// that drawing isn't the last one any more (the note changed), or the page isn't there.
+#[tauri::command]
+async fn page_picture(open: State<'_, OpenPages>, drawing: u64, page: usize, scale: f64) -> Result<tauri::ipc::Response, String> {
+    let pages = open.of(drawing)?;
+    let png = tauri::async_runtime::spawn_blocking(move || pages.picture(page, scale as f32))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("That page isn't there.")?;
+    Ok(tauri::ipc::Response::new(png))
+}
+
+/// A piece of a page of the note last drawn (`width` × `height` points, `x`, `y` points from the
+/// page's top left), as a PNG picture with `scale` pixels per point: zoomed in, only the part of
+/// a page in view is drawn sharp. An error as for `page_picture`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn page_piece(
+    open: State<'_, OpenPages>,
+    drawing: u64,
+    page: usize,
+    scale: f64,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> Result<tauri::ipc::Response, String> {
+    let pages = open.of(drawing)?;
+    let png = tauri::async_runtime::spawn_blocking(move || pages.piece(page, scale as f32, x, y, width, height))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("That page isn't there.")?;
+    Ok(tauri::ipc::Response::new(png))
 }
 
 /// Exports a Typst note as a PDF file at `destination` (a full path, chosen in a Save dialog).
@@ -668,13 +764,13 @@ async fn export_pdf(
 /// Where in the note's text a click on one of its pages lands (in points from the page's top left).
 #[tauri::command]
 fn page_position(open: State<OpenPages>, page: usize, x: f64, y: f64) -> Option<usize> {
-    open.0.lock().unwrap().as_ref()?.position_at(page, x, y)
+    open.0.lock().unwrap().as_ref()?.1.position_at(page, x, y)
 }
 
 /// Where the note last drawn as pages has its text on them (for scrolling the two together).
 #[tauri::command]
 fn page_places(open: State<OpenPages>) -> Vec<pages::Place> {
-    open.0.lock().unwrap().as_ref().map(|drawn| drawn.places()).unwrap_or_default()
+    open.0.lock().unwrap().as_ref().map(|(_, drawn)| drawn.places()).unwrap_or_default()
 }
 
 /// Draws a table, figure or grid (as written in the note) as an SVG picture for the writing view.
@@ -710,9 +806,17 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(CurrentWorkspace::default())
         .manage(OpenPages::default())
+        .manage(OpenPdfs::default())
         .setup(|app| {
-            // Finding the computer's fonts takes a moment: do it now, before the first drawing.
-            std::thread::spawn(page_settings::font_families);
+            // Finding the computer's fonts takes a moment: do it now, before the first drawing. Then a
+            // small note is drawn, so the first preview doesn't also wait for Typst's first drawing
+            // (reading the default fonts, and what it keeps for later drawings).
+            std::thread::spawn(|| {
+                page_settings::font_families();
+                if let Ok(pages) = pages::render_pages("= Heading\n\nSome *text*, `code` and $x^2$.") {
+                    let _ = pages.pictures();
+                }
+            });
             let menu = menu::build(app.handle())?;
             app.set_menu(menu)?;
             Ok(())
@@ -756,6 +860,11 @@ pub fn run() {
             get_show_pages,
             save_show_pages,
             render_pages,
+            page_picture,
+            page_piece,
+            open_pdf_pages,
+            pdf_page_picture,
+            close_pdf_pages,
             page_position,
             page_places,
             export_pdf,

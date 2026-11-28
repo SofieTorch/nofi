@@ -29,7 +29,17 @@ pub fn note_links(workspace: &Path) -> Vec<NoteLink> {
     let mut pdfs = vec![];
     collect_pdfs(&files, &mut pdfs);
     let mut found = BTreeSet::new();
-    for pdf in &pdfs {
+    // (A notebook's links are in its text cells, written as Markdown's.)
+    for notebook in pdfs.iter().filter(|path| is_notebook(path)) {
+        let Ok(text) = fs::read_to_string(workspace.join(notebook)) else { continue };
+        for address in links_in(&notebook_text(&text), true) {
+            let target = resolve(notebook, &address, true).or_else(|| resolve_file(notebook, &address, true).filter(|file| pdfs.contains(file)));
+            if let Some(target) = target.filter(|target| target != notebook) {
+                found.insert((notebook.clone(), target));
+            }
+        }
+    }
+    for pdf in pdfs.iter().filter(|path| is_pdf(path)) {
         for target in pdf_links(workspace, pdf, &pdfs) {
             if &target != pdf {
                 found.insert((pdf.clone(), target));
@@ -46,7 +56,7 @@ pub fn note_links(workspace: &Path) -> Vec<NoteLink> {
         }
         let markdown = note.ends_with(".md");
         for address in links_in(&text, markdown) {
-            // (To a note, or to a PDF that's in the workspace.)
+            // (To a note, or to a PDF or notebook that's in the workspace.)
             let target = resolve(&note, &address, markdown)
                 .or_else(|| resolve_file(&note, &address, markdown).filter(|file| pdfs.contains(file)));
             if let Some(target) = target {
@@ -107,14 +117,41 @@ fn pdf_links(workspace: &Path, pdf: &str, pdfs: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The workspace's PDFs and Jupyter notebooks: files notes link to that are in the graph too.
 fn collect_pdfs(entries: &[FileEntry], pdfs: &mut Vec<String>) {
     for entry in entries {
         match entry.kind {
             EntryKind::Folder => collect_pdfs(&entry.children, pdfs),
-            EntryKind::File if entry.path.to_lowercase().ends_with(".pdf") => pdfs.push(entry.path.clone()),
+            EntryKind::File if is_pdf(&entry.path) || is_notebook(&entry.path) => pdfs.push(entry.path.clone()),
             EntryKind::File => {}
         }
     }
+}
+
+fn is_pdf(path: &str) -> bool {
+    path.to_lowercase().ends_with(".pdf")
+}
+
+fn is_notebook(path: &str) -> bool {
+    path.to_lowercase().ends_with(".ipynb")
+}
+
+/// A Jupyter notebook's text cells (Markdown), where its links are; empty if it can't be read.
+fn notebook_text(text: &str) -> String {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(text) else { return String::new() };
+    let source = |cell: &serde_json::Value| match &cell["source"] {
+        serde_json::Value::Array(lines) => lines.iter().filter_map(|l| l.as_str()).collect::<String>(),
+        serde_json::Value::String(text) => text.clone(),
+        _ => String::new(),
+    };
+    json["cells"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|cell| cell["cell_type"] == "markdown")
+        .map(source)
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn collect_notes(entries: &[FileEntry], notes: &mut Vec<String>) {

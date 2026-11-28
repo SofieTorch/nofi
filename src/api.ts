@@ -200,13 +200,51 @@ export function saveShowPages(show: boolean): Promise<void> {
 }
 
 /** One page of a note: an SVG picture and its size in points. */
-export type PagePicture = { svg: string; width: number; height: number };
+/** A page's size, in points. */
+export type PagePicture = { width: number; height: number };
+/** A note drawn as pages: which drawing it is (its pages' pictures are asked by it), and their sizes. */
+export type DrawnPages = { drawing: number; pages: PagePicture[] };
 
 /** Draws a Typst note as pages. Rejects with its first mistake, e.g. "Line 2: Unknown variable: x." */
-export function renderPages(note: string, path?: string): Promise<PagePicture[]> {
+export function renderPages(note: string, path?: string): Promise<DrawnPages> {
   // (With the note's path, it can use the workspace's files, like images.)
   if (path !== undefined) return invoke("render_pages", { note, path });
   return invoke("render_pages", { note });
+}
+
+/**
+ * A page of the note last drawn (`drawing`, from `renderPages`), as a PNG picture with `scale`
+ * pixels per point. Rejects if the note was drawn again since.
+ */
+export function pagePicture(drawing: number, page: number, scale: number): Promise<ArrayBuffer> {
+  return invoke("page_picture", { drawing, page, scale });
+}
+
+/**
+ * A piece of a page of a drawing, as a PNG picture's bytes: the part `width` × `height` points big,
+ * `x`, `y` points from the page's top left, at `scale` pixels per point (zoomed in, only the part
+ * in view is drawn sharp). Rejects as `pagePicture` does.
+ */
+/**
+ * Opens a PDF (its bytes) in the app to draw its pages off the window's thread: a number to ask
+ * for them by. Rejects if the app can't draw it (one with a password, say).
+ */
+export function openPdfPages(bytes: ArrayBuffer): Promise<number> {
+  return invoke("open_pdf_pages", bytes);
+}
+
+/** Page `page` (from 1) of a PDF opened with `openPdfPages`, as a PNG picture's bytes, at `scale` pixels per point. */
+export function pdfPagePicture(pdf: number, page: number, scale: number): Promise<ArrayBuffer> {
+  return invoke("pdf_page_picture", { pdf, page, scale });
+}
+
+/** Lets the app let go of a PDF opened with `openPdfPages`. */
+export function closePdfPages(pdf: number): Promise<void> {
+  return invoke("close_pdf_pages", { pdf });
+}
+
+export function pagePiece(drawing: number, page: number, scale: number, x: number, y: number, width: number, height: number): Promise<ArrayBuffer> {
+  return invoke("page_piece", { drawing, page, scale, x, y, width, height });
 }
 
 /**

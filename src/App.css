@@ -150,3 +150,25 @@ body.resizing-column * {
 .textLayer ::selection {
   background: rgba(0, 100, 255, 0.25);
 }
+
+/* A notebook's code and printed text (see src/notebook/NotebookView.tsx), highlighted in the
+   editor's code-block colours. */
+.notebook-code,
+.notebook-output {
+  margin: 0;
+  font: 12.5px/1.55 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* (Code doesn't wrap, as in JupyterLab: a long line scrolls sideways in its cell.) */
+.notebook-code { color: #383a42; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+.notebook-output { color: #404040; max-height: 32rem; overflow-y: auto; }
+.notebook-code .tok-keyword { color: #a626a4; }
+.notebook-code .tok-string, .notebook-code .tok-string2 { color: #50a14f; }
+.notebook-code .tok-number, .notebook-code .tok-bool, .notebook-code .tok-atom { color: #986801; }
+.notebook-code .tok-comment { color: #a0a1a7; font-style: italic; }
+.notebook-code .tok-variableName.tok-definition, .notebook-code .tok-function { color: #4078f2; }
+.notebook-code .tok-typeName, .notebook-code .tok-className { color: #c18401; }
+.notebook-code .tok-propertyName { color: #e45649; }
+.notebook-code .tok-operator, .notebook-code .tok-punctuation { color: #696c77; }
+.notebook-code .tok-meta { color: #4078f2; }

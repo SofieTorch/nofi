@@ -164,6 +164,18 @@ describe("Images in the editor", () => {
     expect(shownImage(editor)!.alt).toBe("a chart");
   });
 
+  it.each([
+    ["with a title after its address", '![Data execution time plot - prefetching method](https://www.tensorflow.org/guide/images/data_performance/prefetched.svg "Prefetched")'],
+    ["with its address in <>", "![Data execution time plot - prefetching method](<https://www.tensorflow.org/guide/images/data_performance/prefetched.svg>)"],
+    ["set in a little", "  ![Data execution time plot - prefetching method](https://www.tensorflow.org/guide/images/data_performance/prefetched.svg)"],
+  ])("a Markdown image written %s shows too", async (_kind, written) => {
+    notes["Ideas.md"] = `Intro.\n\n${written}\n\nAfter.`;
+    const { editor } = await openNote("Ideas.md");
+
+    await vi.waitFor(() => expect(shownImage(editor)?.getAttribute("src")).toBe("https://www.tensorflow.org/guide/images/data_performance/prefetched.svg"));
+    expect(shownImage(editor)!.alt).toBe("Data execution time plot - prefetching method");
+  });
+
   it("an image that can't be found says so", async () => {
     vi.mocked(api.readWorkspaceFile).mockRejectedValue("This note doesn't exist anymore.");
     notes["Paper.typ"] = 'Intro.\n\n#image("assets/gone.png")\n\nAfter.';

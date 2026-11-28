@@ -12,7 +12,8 @@ import type { Format } from "./formatting";
 import { notePath, relativePath, resolvePath } from "./noteLinks";
 
 const TYPST_IMAGE = /^#image\(\s*"((?:[^"\\]|\\.)*)"\s*(?:,\s*width:\s*([\d.]+)%\s*)?\)\s*$/;
-const MARKDOWN_IMAGE = /^!\[([^\]|]*)(?:\|(\d+))?\]\(([^)\s]+)\)\s*$/;
+/** `![alt](address)`, or `![alt|300](…)`; the address can be in <>, and have a title after it (as Markdown allows). */
+const MARKDOWN_IMAGE = /^ {0,3}!\[([^\]|]*)(?:\|(\d+))?\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)\s*$/;
 const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 
 /** Says why an image couldn't be added (shown by the app). */
@@ -41,7 +42,8 @@ function imageOn(text: string, from: number, note: string, format: Format): Line
   }
   const found = MARKDOWN_IMAGE.exec(text);
   if (!found) return null;
-  return { from, to: from + text.length, address: found[3], path: resolvePath(note, found[3], true), width: found[2] ? Number(found[2]) : null, alt: found[1] };
+  const address = found[3] ?? found[4];
+  return { from, to: from + text.length, address, path: resolvePath(note, address, true), width: found[2] ? Number(found[2]) : null, alt: found[1] };
 }
 
 /** The code for an image with a new width. */
@@ -80,7 +82,12 @@ class ImageWidget extends WidgetType {
   }
 
   eq(other: ImageWidget) {
-    return other.image.path === this.image.path && other.image.width === this.image.width && other.image.alt === this.image.alt;
+    return (
+      other.image.path === this.image.path &&
+      other.image.address === this.image.address &&
+      other.image.width === this.image.width &&
+      other.image.alt === this.image.alt
+    );
   }
 
   toDOM(view: EditorView) {
@@ -107,7 +114,11 @@ class ImageWidget extends WidgetType {
     const missing = () => {
       box.replaceChildren(Object.assign(document.createElement("span"), { className: "cm-image-missing", textContent: `Image not found: ${this.image.address}` }));
     };
-    if (!path) missing();
+    // (A picture on the web, or written in as data, like a notebook's attachment: shown as it is.)
+    if (/^(https?:|data:image\/)/i.test(this.image.address)) {
+      img.addEventListener("error", missing);
+      img.src = this.image.address;
+    } else if (!path) missing();
     else pictureUrl(path).then((url) => (img.src = url), missing);
     return box;
   }
@@ -153,10 +164,11 @@ function findImages(state: EditorState, format: Format): DecorationSet {
   const found: Range<Decoration>[] = [];
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n);
-    if (!line.text.startsWith(format === "typst" ? "#image(" : "![")) continue;
+    if (!line.text.trimStart().startsWith(format === "typst" ? "#image(" : "![")) continue;
     const image = imageOn(line.text, line.from, note, format);
-    // While the cursor is on its line, the code shows (to change it by hand).
-    if (!image || (head >= line.from && head <= line.to)) continue;
+    // While the cursor is on its line, the code shows (to change it by hand). Not in something only
+    // shown (like a notebook's cell): its cursor, at its start, isn't anyone writing there.
+    if (!image || (!state.readOnly && head >= line.from && head <= line.to)) continue;
     found.push(Decoration.replace({ widget: new ImageWidget(image, format), block: true }).range(line.from, line.to));
   }
   return Decoration.set(found);

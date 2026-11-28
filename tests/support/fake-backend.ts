@@ -8,6 +8,7 @@ import { forgetFonts } from "../../src/editor/fonts";
 import { forgetPictures } from "../../src/editor/images";
 import { forgetSlashCommands } from "../../src/editor/slashMenu";
 import { forgetZoteroPapers } from "../../src/editor/noteLinks";
+import { forgetPdfPlaces } from "../../src/workspace/PdfView";
 import { forgetTableReads } from "../../src/editor/TableGrid";
 
 let menuHandlers: ((action: api.MenuAction) => void)[] = [];
@@ -20,6 +21,7 @@ export function setUpFakeBackend() {
   forgetMathsPictures();
   forgetSlashCommands();
   forgetZoteroPapers();
+  forgetPdfPlaces();
   forgetFonts();
   forgetTableReads();
   forgetPictures();
@@ -97,7 +99,12 @@ export function setUpFakeBackend() {
   vi.mocked(api.readTable).mockRejectedValue("This isn't a table.");
   vi.mocked(api.getShowPages).mockResolvedValue(false);
   vi.mocked(api.saveShowPages).mockResolvedValue();
-  vi.mocked(api.renderPages).mockResolvedValue([]);
+  vi.mocked(api.renderPages).mockResolvedValue({ drawing: 0, pages: [] });
+  vi.mocked(api.pagePicture).mockResolvedValue(new Uint8Array([137, 80, 78, 71]).buffer);
+  vi.mocked(api.pagePiece).mockResolvedValue(new Uint8Array([137, 80, 78, 71]).buffer);
+  vi.mocked(api.openPdfPages).mockRejectedValue("Not drawn by the app in these tests.");
+  vi.mocked(api.pdfPagePicture).mockRejectedValue("Not drawn by the app in these tests.");
+  vi.mocked(api.closePdfPages).mockResolvedValue();
   vi.mocked(api.pagePosition).mockResolvedValue(null);
   vi.mocked(api.pagePlaces).mockResolvedValue([]);
   vi.mocked(api.pickPdfDestination).mockResolvedValue(null);

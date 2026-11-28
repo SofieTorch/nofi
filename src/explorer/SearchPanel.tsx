@@ -1,7 +1,7 @@
-// The sidebar's search (⌘⇧F): a text to find in every note and PDF, and what's found, by file.
+// The sidebar's search (⌘⇧F): a text to find in every note, PDF and notebook, and what's found, by file.
 // Clicking a match opens it there, with that match found (see tests/find.test.tsx).
 
-import { mdiClose, mdiFileDocumentOutline, mdiFilePdfBox } from "@mdi/js";
+import { mdiClose, mdiFileDocumentOutline, mdiFilePdfBox, mdiNotebookOutline } from "@mdi/js";
 import { Icon } from "@mdi/react";
 import { useEffect, useRef, useState } from "react";
 import type { FileEntry } from "../api";
@@ -82,7 +82,7 @@ export function SearchPanel({ files, focusSignal, onOpen, onClose }: Props) {
           ref={field}
           type="search"
           aria-label="Search the workspace"
-          placeholder="Search notes and PDFs"
+          placeholder="Search notes, PDFs and notebooks"
           value={query}
           spellCheck={false}
           onChange={(event) => setQuery(event.target.value)}
@@ -104,7 +104,7 @@ export function SearchPanel({ files, focusSignal, onOpen, onClose }: Props) {
           return (
             <div key={file.path} role="group" aria-label={name} className="mb-1">
               <div className="flex items-center gap-1.5 px-1.5 py-0.5 text-[13px] text-neutral-700" title={file.path}>
-                <Icon path={file.kind === "pdf" ? mdiFilePdfBox : mdiFileDocumentOutline} size={0.6} className="shrink-0 text-neutral-400" />
+                <Icon path={file.kind === "pdf" ? mdiFilePdfBox : file.kind === "notebook" ? mdiNotebookOutline : mdiFileDocumentOutline} size={0.6} className="shrink-0 text-neutral-400" />
                 <span className="truncate font-medium">{name}</span>
                 {folder && <span className="truncate text-[11px] text-neutral-400">{folder}</span>}
                 <span className="ml-auto shrink-0 rounded-full bg-neutral-100 px-1.5 text-[10px] text-neutral-500 tabular-nums">{file.matches.length}</span>
@@ -117,6 +117,7 @@ export function SearchPanel({ files, focusSignal, onOpen, onClose }: Props) {
                   className="block w-full truncate rounded py-0.5 pr-1.5 pl-6 text-left text-xs text-neutral-500 hover:bg-neutral-100"
                 >
                   {match.page !== undefined && <span className="mr-1.5 text-neutral-400">{`p. ${match.page} `}</span>}
+                  {match.cell !== undefined && <span className="mr-1.5 text-neutral-400">{`cell ${match.cell} `}</span>}
                   {match.before}
                   <mark className="rounded-[2px] bg-yellow-200 text-neutral-800">{match.text}</mark>
                   {match.after}

@@ -250,6 +250,96 @@ describe("Drawing only what's near", () => {
     await vi.waitFor(() => expect(drawn.filter((d) => d.page === 1)).toHaveLength(2));
   });
 
+  it("zooming doesn't lay a page's text out again, nor resize it: the graphics card stretches it (fast)", async () => {
+    const laidOut: number[] = [];
+    vi.mocked(pdf.openPdf).mockResolvedValue({
+      pages: 3,
+      close: () => {},
+      page: async (number) => ({
+        width: 600,
+        height: 800,
+        draw: async (_canvas, scale) => void drawn.push({ page: number, scale }),
+        text: async (container: HTMLElement, scale: number) => {
+          laidOut.push(number);
+          container.style.setProperty("--total-scale-factor", String(scale));
+        },
+        stop: () => {},
+      }),
+    });
+    const toolbar = await openPdf();
+    const page = await screen.findByRole("img", { name: "Page 2" });
+    near([2]);
+    await vi.waitFor(() => expect(laidOut).toEqual([2]));
+
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+
+    const text = page.querySelector<HTMLElement>(".textLayer")!;
+    await vi.waitFor(() => expect(text.style.transform).toBe("scale(1.25)"));
+    expect(text.style.getPropertyValue("--total-scale-factor")).toBe("1");
+    expect(laidOut).toEqual([2]);
+  });
+
+  it("a page's stretched text keeps the size it was laid out at (so it isn't stretched twice, and highlights stay on their words)", async () => {
+    vi.mocked(pdf.openPdf).mockResolvedValue({
+      pages: 3,
+      close: () => {},
+      page: async () => ({
+        width: 600,
+        height: 800,
+        draw: async () => {},
+        text: async (container: HTMLElement, scale: number) => void container.style.setProperty("--total-scale-factor", String(scale)),
+        stop: () => {},
+      }),
+    });
+    const toolbar = await openPdf();
+    const page = await screen.findByRole("img", { name: "Page 2" });
+    near([2]);
+    const text = page.querySelector<HTMLElement>(".textLayer")!;
+    await vi.waitFor(() => expect(text.style.getPropertyValue("--total-scale-factor")).toBe("1"));
+
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+
+    await vi.waitFor(() => expect(text.style.transform).toBe("scale(1.25)"));
+    // (The page is 125% as big: its text, laid out at 100%, is 1/1.25 of it, stretched back to all of it.)
+    expect(text.style.width).toBe("80%");
+    expect(text.style.height).toBe("80%");
+  });
+
+  it("each page's drawing and text are layers of their own for the graphics card, which moves and stretches them as you zoom and scroll", async () => {
+    await openPdf();
+    const page = await screen.findByRole("img", { name: "Page 1" });
+
+    expect(page.querySelector("canvas")!.style.willChange).toBe("transform");
+    expect(page.querySelector<HTMLElement>(".textLayer")!.style.willChange).toBe("transform");
+    // (A shadow would have the page painted again at each step of a pinch.)
+    expect(page.className).not.toMatch(/shadow/);
+  });
+
+  it("the zoom buttons glide to the new size, rather than jumping", async () => {
+    const toolbar = await openPdf();
+    const pages = (await screen.findByRole("img", { name: "Page 1" })).parentElement!;
+    const animate = vi.fn();
+    pages.animate = animate;
+
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+
+    expect(animate).toHaveBeenCalledWith([{ transform: "scale(0.8)" }, { transform: "scale(1)" }], expect.objectContaining({ duration: expect.any(Number) }));
+  });
+
+  it("zooming several times quickly draws the page once, at the last zoom", async () => {
+    const toolbar = await openPdf();
+    await screen.findByRole("img", { name: "Page 2" });
+    near([2]);
+    await vi.waitFor(() => expect(drawn).toHaveLength(1));
+
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Zoom in" }));
+
+    await vi.waitFor(() => expect(drawn[drawn.length - 1]).toEqual({ page: 2, scale: 2 }));
+    expect(drawn).toHaveLength(2);
+  });
+
   it("zooming draws again only the pages near the view", async () => {
     const toolbar = await openPdf();
     await screen.findByRole("img", { name: "Page 2" });
@@ -479,6 +569,43 @@ describe("Zooming by pinching", () => {
 
       // At 125%, page 2 starts at 1000, and 700 into it is 875 further: still 300 down the pane.
       expect(scroller.scrollTop).toBe(1575);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("the point under the pointer stays under it, measured while the pages are still stretched by the pinch", async () => {
+    const { toolbar, scroller } = await atFullSize();
+    // (Pages one after another, as tall as they're drawn; while pinching, stretched around the point pinched.)
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const number = Number((this as HTMLElement).dataset?.page ?? 0);
+      if (!number || this.getAttribute("role") !== "img") return { top: 0, bottom: 600, left: 0, right: 600, width: 600, height: 600 } as DOMRect;
+      const pages = [...scroller.querySelectorAll<HTMLElement>('[role="img"][data-page]')];
+      const height = (page: HTMLElement) => parseFloat(page.style.height);
+      const width = parseFloat(pages[number - 1].style.width);
+      let top = pages.slice(0, number - 1).reduce((sum, page) => sum + height(page), 0) - scroller.scrollTop;
+      let left = -scroller.scrollLeft;
+      let [w, h] = [width, height(pages[number - 1])];
+      const scaled = scroller.querySelector<HTMLElement>("[data-scaling]");
+      const by = Number(/scale\(([\d.]+)\)/.exec(scaled?.style.transform ?? "")?.[1] ?? 1);
+      if (scaled && by !== 1) {
+        const [x, y] = scaled.style.transformOrigin.split(" ").map((v) => parseFloat(v));
+        [left, top, w, h] = [x + (left - x) * by, y + (top - y) * by, w * by, h * by];
+      }
+      return { top, bottom: top + h, left, right: left + w, width: w, height: h } as DOMRect;
+    });
+    try {
+      // At 100%, the pointer 300 down the pane is 700 into page 2 (pages are 800 tall), 300 into its width.
+      scroller.scrollTop = 1200;
+      fireEvent.scroll(scroller);
+
+      fireEvent.wheel(scroller, { deltaY: -100, ctrlKey: true, clientX: 300, clientY: 300 });
+      await within(toolbar).findByText("125%");
+
+      // At 125%, page 2 starts at 1000, and 700 into it is 875 further: still 300 down the pane;
+      // 300 into its width is 375: 75 scrolled across.
+      expect(scroller.scrollTop).toBe(1575);
+      expect(scroller.scrollLeft).toBe(75);
     } finally {
       spy.mockRestore();
     }

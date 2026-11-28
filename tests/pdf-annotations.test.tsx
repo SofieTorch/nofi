@@ -17,7 +17,7 @@
 import { EditorView } from "@codemirror/view";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import * as api from "../src/api";
 import App from "../src/App";
 import { findCitations } from "../src/pdf/annotations";
@@ -168,6 +168,41 @@ describe("Highlighting text", () => {
     const page = await openPdf();
 
     await vi.waitFor(() => expect(page.querySelector("[data-highlight]")).toHaveAttribute("data-colour", "blue"));
+  });
+
+  it("highlights measured while the pages are shown at another size (gliding to a new zoom) are still on their words", async () => {
+    // (The pages shown at half their size: as when gliding to twice the zoom.)
+    const measure = Element.prototype.getBoundingClientRect;
+    const measuring = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (!(this instanceof HTMLElement) || !this.dataset.page) return measure.call(this);
+      const width = Number.parseFloat(this.style.width) / 2;
+      const height = Number.parseFloat(this.style.height) / 2;
+      return { left: 0, top: 0, width, height, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) };
+    });
+    onTestFinished(() => measuring.mockRestore());
+    notes[ANNOTATIONS] = JSON.stringify({ pdf: "attention.pdf", annotations: [{ id: "a1", type: "highlight", page: 3, quote: "complex.", colour: "blue" }] });
+    const page = await openPdf();
+
+    await vi.waitFor(() => expect(page.querySelector("[data-highlight]")).not.toBeNull());
+    const box = page.querySelector<HTMLElement>("[data-highlight]")!.style;
+    // (Where the words are on the page, at its own size: twice what's measured on screen.)
+    expect([box.left, box.top, box.width, box.height]).toEqual(["20px", "80px", "400px", "28px"]);
+  });
+
+  it("zooming moves and sizes highlights with the page at once (they aren't measured again, a moment later)", async () => {
+    notes[ANNOTATIONS] = JSON.stringify({ pdf: "attention.pdf", annotations: [{ id: "a1", type: "highlight", page: 3, quote: "complex.", colour: "blue" }] });
+    const page = await openPdf();
+    await vi.waitFor(() => expect(page.querySelector("[data-highlight]")).not.toBeNull());
+    const measured = vi.spyOn(Range.prototype, "getClientRects");
+    onTestFinished(() => measured.mockRestore());
+
+    await userEvent.click(within(screen.getByRole("toolbar", { name: "PDF" })).getByRole("button", { name: "Zoom in" }));
+
+    const box = page.querySelector<HTMLElement>("[data-highlight]")!.style;
+    // (Measured at 10, 40, 200 by 14 at 100%: at 125%, a quarter bigger.)
+    expect([box.left, box.top, box.width, box.height]).toEqual(["12.5px", "50px", "250px", "17.5px"]);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(measured).not.toHaveBeenCalled();
   });
 
   it("what else is in the file is kept as it was", async () => {

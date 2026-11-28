@@ -309,3 +309,70 @@ mod scroll_places {
     }
 }
 
+
+/// Pages are shown as pictures Typst draws at the size they're shown (quick to zoom and scroll,
+/// unlike a page as an SVG with every letter a shape), one page at a time, as they're needed.
+mod page_pictures {
+    use super::*;
+
+    #[test]
+    fn the_pages_sizes_are_known_without_drawing_them() {
+        let pages = render_pages("#set page(width: 300pt, height: 200pt)\nHello #pagebreak() Again").unwrap();
+
+        let sizes = pages.sizes();
+        assert_eq!(sizes.len(), 2);
+        assert_eq!((sizes[0].width, sizes[0].height), (300.0, 200.0));
+    }
+
+    #[test]
+    fn a_page_is_drawn_as_a_png_at_the_size_asked() {
+        let pages = render_pages("#set page(width: 300pt, height: 200pt)\nHello").unwrap();
+
+        let png = pages.picture(0, 2.0).unwrap();
+
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        // (Its width and height, in the PNG's header.)
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert_eq!((width, height), (600, 400));
+    }
+
+    /// A PNG's pixels (RGBA), and its width.
+    fn pixels(png: &[u8]) -> (Vec<u8>, u32) {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        (pixels, info.width)
+    }
+
+    #[test]
+    fn a_piece_of_a_page_is_drawn_at_the_size_asked() {
+        let pages = render_pages("#set page(width: 300pt, height: 200pt)\nHello").unwrap();
+
+        let png = pages.piece(0, 2.0, 100.0, 50.0, 100.0, 50.0).unwrap();
+
+        let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+        let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+        assert_eq!((width, height), (200, 100));
+    }
+
+    #[test]
+    fn a_piece_shows_that_part_of_the_page() {
+        // A black box at (100pt, 50pt) on a white page.
+        let note = "#set page(width: 300pt, height: 200pt, margin: 0pt)\n#place(dx: 100pt, dy: 50pt, rect(width: 100pt, height: 50pt, fill: black, stroke: none))";
+        let pages = render_pages(note).unwrap();
+
+        let (inside, _) = pixels(&pages.piece(0, 1.0, 110.0, 60.0, 20.0, 20.0).unwrap());
+        let (outside, _) = pixels(&pages.piece(0, 1.0, 10.0, 10.0, 20.0, 20.0).unwrap());
+
+        assert!(inside.chunks(4).all(|p| p[..3] == [0, 0, 0]), "the piece over the box is black");
+        assert!(outside.chunks(4).all(|p| p[..3] == [255, 255, 255]), "a piece beside it is white");
+    }
+
+    #[test]
+    fn a_page_that_isnt_there_has_no_picture() {
+        let pages = render_pages("Hello").unwrap();
+
+        assert!(pages.picture(3, 1.0).is_none());
+    }
+}

@@ -1,18 +1,20 @@
 // Searching the whole workspace (⌘⇧F, see tests/find.test.tsx › Searching the workspace): every
-// note's text, and every PDF's (read with pdf.js, kept while the app is open). Each file's matches
-// are reported as soon as it's searched.
+// note's text, every PDF's (read with pdf.js, kept while the app is open), and every Jupyter
+// notebook's cells (their text, code and what it printed, see tests/notebooks.test.tsx). Each
+// file's matches are reported as soon as it's searched.
 
 import * as api from "../api";
 import { noteFormat } from "../editor/formatting";
 import { matchesIn } from "../ui/FindBar";
 import { openPdf } from "../workspace/pdf";
+import { readNotebook } from "../notebook/notebook";
 
 /**
  * A match: a bit of the text around it, to show (`before` it, the match `text`, `after` it); its
  * `page` in a PDF; and the how-manyth it is in the note, or on its page.
  */
-export type Match = { nth: number; page?: number; before: string; text: string; after: string };
-export type FileMatches = { path: string; kind: "note" | "pdf"; matches: Match[] };
+export type Match = { nth: number; page?: number; cell?: number; before: string; text: string; after: string };
+export type FileMatches = { path: string; kind: "note" | "pdf" | "notebook"; matches: Match[] };
 
 /** Each PDF's pages' text, by path (PDFs rarely change; a changed one is read again next time the app opens). */
 const pdfTexts = new Map<string, Promise<string[]>>();
@@ -75,5 +77,16 @@ export async function searchWorkspace(paths: string[], query: string, onFile: (f
     if (stopped()) return;
     const matches = pages.flatMap((text, i) => matchesWithContext(text, query, i + 1));
     if (matches.length) onFile({ path, kind: "pdf", matches });
+  }
+  for (const path of paths.filter((p) => /\.ipynb$/i.test(p))) {
+    const notebook = await api.readNote(path).then(readNotebook).catch(() => null);
+    if (stopped()) return;
+    if (!notebook) continue;
+    // (Each cell's text or code, and what it printed.)
+    const matches = notebook.cells.flatMap((cell, i) => {
+      const printed = cell.kind === "code" ? cell.outputs.flatMap((o) => (o.kind === "text" || o.kind === "markdown" ? [o.text] : [])) : [];
+      return matchesWithContext([cell.source, ...printed].join("\n"), query).map((match) => ({ ...match, cell: i + 1 }));
+    });
+    if (matches.length) onFile({ path, kind: "notebook", matches });
   }
 }

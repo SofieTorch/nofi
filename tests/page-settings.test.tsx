@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.mocked(api.listFiles).mockResolvedValue([file("Paper.typ"), file("Todo.md")]);
   vi.mocked(api.readNote).mockImplementation(async (path) => (path === "Todo.md" ? "# Todo" : NOTE));
   vi.mocked(api.getShowPages).mockResolvedValue(true);
-  vi.mocked(api.renderPages).mockResolvedValue([{ svg: "<svg/>", width: 595, height: 842 }]);
+  vi.mocked(api.renderPages).mockResolvedValue({ drawing: 1, pages: [{ width: 595, height: 842 }] });
   vi.mocked(api.readPageSettings).mockResolvedValue(noSettings);
   vi.mocked(api.listFonts).mockResolvedValue(["Arial", "Libertinus Serif"]);
 });

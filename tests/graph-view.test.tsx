@@ -202,6 +202,29 @@ describe("The graph view", () => {
     });
   });
 
+  describe("Jupyter notebooks", () => {
+    beforeEach(() => {
+      vi.mocked(api.listFiles).mockImplementation(async () => [...Object.keys(notes), "guide.ipynb", "unread.ipynb"].map(file));
+      vi.mocked(api.noteLinks).mockResolvedValue([{ from: "Paper.typ", to: "guide.ipynb" }]);
+    });
+
+    it("a notebook linked with notes is a dot too, a diamond (not a circle or square)", async () => {
+      const graph = await openGraph();
+      await vi.waitFor(() => expect(dots(graph)).toContain("guide"));
+
+      const notebook = within(graph).getByRole("button", { name: "guide" });
+      expect(notebook.querySelector("polygon")).toBeInTheDocument();
+      expect(graph.querySelectorAll("line")).toHaveLength(1);
+    });
+
+    it("one nothing is linked with isn't shown", async () => {
+      const graph = await openGraph();
+      await vi.waitFor(() => expect(dots(graph)).toContain("guide"));
+
+      expect(dots(graph)).not.toContain("unread");
+    });
+  });
+
   it("the command palette can open it too", async () => {
     render(<App />);
     await screen.findByText("Paper.typ");

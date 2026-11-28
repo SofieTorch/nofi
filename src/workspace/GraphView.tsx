@@ -16,14 +16,16 @@ type Props = {
 
 const notesIn = (entries: FileEntry[]): string[] =>
   entries.flatMap((entry) => (entry.kind === "folder" ? notesIn(entry.children) : noteFormat(entry.path) || entry.path.endsWith(".canvas") ? [entry.path] : []));
+/** PDFs and Jupyter notebooks: dots only once they're linked with notes. */
 const pdfsIn = (entries: FileEntry[]): string[] =>
-  entries.flatMap((entry) => (entry.kind === "folder" ? pdfsIn(entry.children) : entry.path.toLowerCase().endsWith(".pdf") ? [entry.path] : []));
+  entries.flatMap((entry) => (entry.kind === "folder" ? pdfsIn(entry.children) : isPdf(entry.path) || isNotebook(entry.path) ? [entry.path] : []));
 const isPdf = (path: string) => path.toLowerCase().endsWith(".pdf");
+const isNotebook = (path: string) => path.toLowerCase().endsWith(".ipynb");
 const nameOf = (path: string) => path.split("/").pop()!.replace(/\.[^.]+$/, "");
 
 /**
  * The graph, like Obsidian's: a dot for each note, a line for each link. Notes linked to but not
- * created yet are faded. PDFs linked with notes are in it too, as squares (one nothing is linked
+ * created yet are faded. PDFs linked with notes are in it too, as squares, and Jupyter notebooks, as diamonds (one nothing is linked
  * with isn't, so a folder of papers doesn't crowd it). Hovering a note brings out its links; clicking opens it. Drag to move
  * around, scroll to zoom.
  */
@@ -217,7 +219,12 @@ export function GraphView({ files, activePath, onOpen, version }: Props) {
               className="cursor-pointer outline-none active:cursor-grabbing"
             >
               <title>{id}</title>
-              {isPdf(id) ? (
+              {isNotebook(id) ? (
+                <polygon
+                  points={`0,${-radius * 1.3} ${radius * 1.3},0 0,${radius * 1.3} ${-radius * 1.3},0`}
+                  fill={current ? "#0b6e99" : id === hovered ? "#6d28d9" : "#8b5cf6"}
+                />
+              ) : isPdf(id) ? (
                 <rect
                   x={-radius}
                   y={-radius}

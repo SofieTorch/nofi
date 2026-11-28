@@ -90,6 +90,17 @@ mod inserting {
     }
 
     #[test]
+    fn a_links_whole_address_is_selected_so_pasting_one_replaces_it() {
+        let typst = command(Typst, "link");
+        assert_eq!(typst.insert, "#link(\"https://example.com\")[link text]");
+        assert_eq!(&typst.insert[typst.cursor..typst.cursor + typst.selection], "https://example.com");
+
+        let markdown = command(Markdown, "link");
+        assert_eq!(markdown.insert, "[link text](https://example.com)");
+        assert_eq!(&markdown.insert[markdown.cursor..markdown.cursor + markdown.selection], "https://example.com");
+    }
+
+    #[test]
     fn blocks_are_marked_so_they_start_on_their_own_line() {
         assert!(command(Typst, "heading-1").block);
         assert!(command(Typst, "table").block);

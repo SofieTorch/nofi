@@ -9,6 +9,7 @@
 import type { EditorView } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 import type { PagePicture, PagePlace } from "../api";
+import { isScaling } from "../ui/pinchZoom";
 
 /** Where each page starts, down all the pages (points). */
 export function pageStarts(pages: { height: number }[]): number[] {
@@ -118,7 +119,8 @@ function editorScrollFor(view: EditorView, offset: number) {
 
 /** The pages: each page's top and its pixels per point, in the scrolled area. */
 function pageBoxes(scroller: HTMLElement, pages: PagePicture[]) {
-  const images = [...scroller.querySelectorAll<HTMLElement>("img")];
+  // (The pages' own pictures: not the sharper pieces drawn over them, zoomed in.)
+  const images = [...scroller.querySelectorAll<HTMLElement>("[data-page-index]")];
   const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
   return images.slice(0, pages.length).map((image, i) => {
     const box = image.getBoundingClientRect();
@@ -245,7 +247,8 @@ export function useScrollSync({
       followEditor();
     };
     const onPages = () => {
-      if (fromHere(pagesScroller)) return;
+      // (While pinched, the pages are scaled: where they seem to be isn't where they are.)
+      if (fromHere(pagesScroller) || isScaling(pagesScroller)) return;
       stop(pagesScroller);
       followPages();
     };

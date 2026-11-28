@@ -19,6 +19,7 @@ import * as api from "../api";
 import type { FileEntry } from "../api";
 import { fuzzyScore } from "../ui/fuzzy";
 import { fileScore } from "../pdf/NotePicker";
+import { anchorOf, cellSummary, headingsOf, readNotebook } from "../notebook/notebook";
 import { openPdf } from "../workspace/pdf";
 import { findFormatting, type Format, noteFormat, type Range } from "./formatting";
 import { CARD_TYPE, type Dragged, writePart } from "../board/board";
@@ -475,6 +476,28 @@ async function partOptions(context: CompletionContext, format: Format, start: nu
     return { from: partFrom, filter: false, options };
   }
 
+  if (target.toLowerCase().endsWith(".ipynb")) {
+    // A notebook's headings; with words typed, the cells that have them too.
+    const notebook = await textOf(target).then(readNotebook, () => null).catch(() => null);
+    if (!notebook) return null;
+    const words = wanted.trim().toLowerCase();
+    const headings = headingsOf(notebook)
+      .filter((heading) => !words || fuzzyScore(heading.text, words) !== null)
+      .map((heading) => ({ label: heading.text, type: "heading", part: anchorOf(heading.text) }));
+    const cells = words
+      ? notebook.cells.flatMap((cell, i) =>
+          cell.source.toLowerCase().includes(words) ? [{ label: `Cell ${i + 1}: ${cellSummary(cell)}`, type: "paragraph", part: `cell=${i + 1}` }] : [],
+        )
+      : [];
+    const options = [...headings, ...cells].map(({ label, type, part }, i) => ({
+      label,
+      type,
+      boost: -i,
+      apply: (view: EditorView, _c: Completion, _from: number, end: number) => write(view, end, part),
+    }));
+    return { from: partFrom, filter: false, options };
+  }
+
   const targetFormat = noteFormat(target);
   if (!targetFormat) return null;
   const text = await textOf(target).catch(() => null);
@@ -597,6 +620,7 @@ export function followNoteLinks(format: Format) {
     justLinked,
     continueWithFile,
     followClicks(format),
+    writtenAddresses,
     hiddenMarks(format),
     flashField,
     EditorView.theme({
@@ -606,13 +630,52 @@ export function followNoteLinks(format: Format) {
   ];
 }
 
+/** A website's address written out in a note's text (its trailing punctuation left out). */
+const ADDRESS = /\bhttps?:\/\/[^\s"'<>()[\]{}]+[^\s"'<>()[\]{}.,;:!?]/g;
+
+/** The address written out at a place in a line, if there's one. */
+function addressAt(view: EditorView, pos: number) {
+  const line = view.state.doc.lineAt(pos);
+  for (const found of line.text.matchAll(ADDRESS)) {
+    const from = line.from + found.index;
+    if (from <= pos && pos <= from + found[0].length) return { from, to: from + found[0].length, address: found[0] };
+  }
+  return null;
+}
+
+/** Addresses written out in the text (`https://…`, or Typst's `#link("https://…")`) look like links, and can be followed too. */
+const writtenAddresses = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = this.build(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged || update.viewportChanged) this.decorations = this.build(update.view);
+    }
+    build(view: EditorView) {
+      const mark = Decoration.mark({ class: "cm-link" });
+      const ranges = [];
+      for (const { from, to } of view.visibleRanges) {
+        for (const found of view.state.sliceDoc(from, to).matchAll(ADDRESS)) ranges.push(mark.range(from + found.index, from + found.index + found[0].length));
+      }
+      return Decoration.set(ranges, true);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
 /** The link shown by an element in the note: its span, and its address (null for a label link). */
 function linkAt(view: EditorView, element: EventTarget | null, format: Format) {
   const link = element instanceof Element ? element.closest<HTMLElement>(".cm-link") : null;
   if (!link || !view.contentDOM.contains(link) || link.closest(".cm-editor") !== view.dom) return null;
   const pos = view.posAtDOM(link);
   const span = findFormatting(view.state.doc.toString(), format).find((s) => s.kind === "link" && s.from <= pos && pos <= s.to);
-  if (!span) return null;
+  if (!span) {
+    // (An address written out: it goes there.)
+    const written = addressAt(view, pos);
+    return written ? { element: link, span: { from: written.from, to: written.to }, label: undefined, address: written.address } : null;
+  }
   const label = format === "typst" ? /^\s*<([\w:.-]+)>/.exec(span.args ?? "")?.[1] : undefined;
   const address = format === "markdown" ? (span.args ?? null) : quotedAddress(span.args);
   return { element: link, span, label, address };
@@ -659,6 +722,8 @@ async function describe(target: LinkTarget) {
   if (!part) return path;
   const page = /^page=(\d+)$/.exec(part);
   if (page) return `${path} › page ${page[1]}`;
+  const cell = /^cell=(\d+)$/.exec(part);
+  if (cell) return `${path} › cell ${cell[1]}`;
   const format = noteFormat(path);
   const text = format ? await textOf(path).catch(() => null) : null;
   const found = format && text !== null ? findPart(text, format, part) : null;

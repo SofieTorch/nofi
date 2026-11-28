@@ -28,6 +28,7 @@ import { GraphView } from "./GraphView";
 import { activeFile, activePath, closeGroup, closeTab, emptyLayout, findTab, groups, keepTab, placeTab, tabFor, type Layout, openTab, removePath, renamePath, split } from "./layout";
 import { Panes } from "./Panes";
 import { PdfView, UNDO_IN_READER } from "./PdfView";
+import { NotebookView } from "../notebook/NotebookView";
 import { BoardView } from "../board/BoardView";
 
 const SAVE_PROBLEM = "Couldn't save the note:";
@@ -433,7 +434,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       const { path } = target;
       const exists = (entries: FileEntry[]): boolean =>
         entries.some((entry) => entry.path === path || (entry.kind === "folder" && exists(entry.children)));
-      const inApp = noteFormat(path) || /\.(pdf|canvas)$/i.test(path) || path.startsWith("zotero:");
+      const inApp = noteFormat(path) || /\.(pdf|canvas|ipynb)$/i.test(path) || path.startsWith("zotero:");
       if (!inApp) return await api.openFile(path);
       if (path.startsWith("zotero:")) {
         // (A Zotero paper: its PDF opens from Zotero, which says if it can't.)
@@ -772,6 +773,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       onOpenMatch: (path: string, query: string, match: Match, newPane: boolean) => {
         setSearchShown(false);
         openNote(path, { newPane });
+        // (A notebook's match: its cell.)
+        if (match.cell !== undefined) return setGoTo({ path, part: `cell=${match.cell}` });
         setGoTo({ path, find: { query, nth: match.nth, ...(match.page === undefined ? {} : { page: match.page }) } });
       },
     },
@@ -860,6 +863,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                   version={saves}
                   onOpenNote={(note, part) => openBeside(note, part, false, group.id)}
                 />
+              ) : tab.kind === "notebook" ? (
+                <NotebookView key={tab.path} path={tab.path} goTo={goTo?.path === tab.path ? goTo : undefined} version={saves} />
               ) : tab.kind === "graph" ? (
                 <GraphView
                   files={files ?? []}

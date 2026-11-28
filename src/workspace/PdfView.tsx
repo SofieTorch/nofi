@@ -69,6 +69,8 @@ const BIGGEST = 4;
 
 /** Where each PDF was read up to, and its zoom: drawn again (as a pane splits), it stays there. */
 const places = new Map<string, { top: number; left: number; zoom: Zoom }>();
+/** Forgets where each PDF was read (for tests). */
+export const forgetPdfPlaces = () => places.clear();
 /** Whether the margin's notes are shown (the toolbar's switch): for every PDF, while the app is open. */
 let marginShown = true;
 
@@ -891,14 +893,27 @@ export function PdfView({
     const pinchedPage = pinched && pageBoxes.current.get(pinched.page);
     if (box && pinched && pinchedPage) {
       const now = pinchedPage.getBoundingClientRect();
-      box.scrollTop += now.top + pinched.y * scale - pinched.clientY;
-      box.scrollLeft += now.left + pinched.x * scale - pinched.clientX;
+      box.scrollTop += now.top + pinched.y * now.height - pinched.clientY;
+      box.scrollLeft += now.left + pinched.x * now.width - pinched.clientX;
       return;
     }
     const at = place.current;
     const element = at && pageBoxes.current.get(at.page);
-    if (!box || !at || !element) return;
-    box.scrollTop = element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + at.into * scale;
+    if (box && at && element) box.scrollTop = element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + at.into * scale;
+    // Zoomed with a button: shown at the new size, then stretched from the old one to it by the
+    // graphics card (around the place kept, at the pane's top), so it glides there, not jumps.
+    const from = glideFrom.current;
+    glideFrom.current = null;
+    const pages = pagesBox.current;
+    if (from && from !== scale && pages && typeof pages.animate === "function") {
+      const rect = pages.getBoundingClientRect();
+      const view = box?.getBoundingClientRect();
+      pages.style.transformOrigin = view ? `${view.left + view.width / 2 - rect.left}px ${view.top - rect.top}px` : "50% 0";
+      pages.animate([{ transform: `scale(${Number((from / scale).toFixed(4))})` }, { transform: "scale(1)" }], {
+        duration: 180,
+        easing: "cubic-bezier(0.2, 0, 0, 1)",
+      });
+    }
   }, [scale]);
 
   const remember = () => {
@@ -920,7 +935,10 @@ export function PdfView({
    * when it ends, they're drawn again at that zoom. The point under the pointer stays under it.
    */
   const pagesBox = useRef<HTMLDivElement>(null);
-  /** Where the pinch started: a page, the point on it (in its points), and where that is in the window. */
+  /**
+   * The point to keep under the pointer: a page, the point on it (in parts of its width and
+   * height: it's measured as shown, stretched by the pinch), and where that is in the window.
+   */
   const pinchedAt = useRef<{ page: number; x: number; y: number; clientX: number; clientY: number } | null>(null);
   usePinchZoom({
     scroller,
@@ -936,13 +954,16 @@ export function PdfView({
         const off = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
         if (!closest || off < closest.off) closest = { page, rect, off };
       }
-      pinchedAt.current = closest && {
-        page: closest.page,
-        x: (clientX - closest.rect.left) / scale,
-        y: (clientY - closest.rect.top) / scale,
-        clientX,
-        clientY,
-      };
+      pinchedAt.current =
+        closest && closest.rect.width && closest.rect.height
+          ? {
+              page: closest.page,
+              x: (clientX - closest.rect.left) / closest.rect.width,
+              y: (clientY - closest.rect.top) / closest.rect.height,
+              clientX,
+              clientY,
+            }
+          : null;
     },
     onZoom: setZoom,
     onCancel: () => {
@@ -950,9 +971,17 @@ export function PdfView({
     },
   });
 
+  /** The zoom a button's zoom glides from (none for a pinch, shown at its size already). */
+  const glideFrom = useRef<number | null>(null);
   const step = (direction: 1 | -1) => {
     const next = direction > 0 ? ZOOMS.find((z) => z > scale + 0.01) : [...ZOOMS].reverse().find((z) => z < scale - 0.01);
-    if (next) setZoom(next);
+    if (!next) return;
+    glideFrom.current = scale;
+    setZoom(next);
+  };
+  const fitWidth = () => {
+    glideFrom.current = scale;
+    setZoom("fit");
   };
 
   // Each page's marks and citations, grouped once (a page given the same ones isn't drawn again).
@@ -1111,7 +1140,7 @@ export function PdfView({
         </span>
         <IconButton small icon={mdiMagnifyMinusOutline} label="Zoom out" onClick={() => step(-1)} />
         <IconButton small icon={mdiMagnifyPlusOutline} label="Zoom in" onClick={() => step(1)} />
-        <IconButton small icon={mdiArrowExpandHorizontal} label="Fit width" pressed={zoom === "fit"} onClick={() => setZoom("fit")} />
+        <IconButton small icon={mdiArrowExpandHorizontal} label="Fit width" pressed={zoom === "fit"} onClick={fitWidth} />
         <IconButton small icon={mdiLinkVariant} label="Copy link to this page" onClick={() => copyLink(pageInView())} />
         <IconButton
           small
@@ -1706,6 +1735,19 @@ const Page = memo(function Page({
   const [laidOut, setLaidOut] = useState(0);
   const [highlights, setHighlights] = useState<{ key: string; rects: Rect[]; annotation?: Annotation }[]>([]);
 
+  // Zooming is quick: the drawing shown is stretched to the new size at once (and drawn again, sharp,
+  // once the zoom has stayed a moment: zooming several times draws it once); the text laid over it
+  // is rescaled, not laid out again, and what's on it measured again.
+  /** The zoom the page is drawn at. */
+  const [drawnAt, setDrawnAt] = useState(scale);
+  useEffect(() => {
+    if (drawnAt === scale) return;
+    const timer = setTimeout(() => setDrawnAt(scale), 150);
+    return () => clearTimeout(timer);
+  }, [scale, drawnAt]);
+  const laidAt = useRef(scale);
+  laidAt.current = scale;
+
   useEffect(() => {
     const drawnOn = canvas.current;
     const textLayer = text.current;
@@ -1716,34 +1758,78 @@ const Page = memo(function Page({
       drawnOn.width = 0;
       drawnOn.height = 0;
       textLayer.replaceChildren();
+      textScale.current = null;
+      textLayer.style.transform = "";
+      textLayer.style.width = "";
+      textLayer.style.height = "";
       setHighlights((current) => (current.length ? [] : current));
       return;
     }
+    page.draw(drawnOn, drawnAt).catch(() => {});
+  }, [page, drawnAt, near]);
+
+  /** The zoom the page's text was laid out at (null: not laid out). */
+  const textScale = useRef<number | null>(null);
+  /** The text stretched from the zoom it was laid out at to the zoom shown. */
+  const stretchText = (textLayer: HTMLElement) => {
+    const by = textScale.current === null ? 1 : laidAt.current / textScale.current;
+    const transform = by === 1 ? "" : `scale(${Number(by.toFixed(4))})`;
+    if (textLayer.style.transform === transform) return false;
+    textLayer.style.transform = transform;
+    // (Its words are placed in parts of its size: it keeps the size it was laid out at, the page's
+    // shrunk back, or they'd be stretched twice.)
+    const size = by === 1 ? "" : `${Number((100 / by).toFixed(4))}%`;
+    textLayer.style.width = size;
+    textLayer.style.height = size;
+    return true;
+  };
+  useEffect(() => {
+    const textLayer = text.current;
+    if (!page || !textLayer || !near) return;
     let current = true;
-    page.draw(drawnOn, scale).catch(() => {});
+    const at = laidAt.current;
+    textScale.current = null;
     page
-      .text(textLayer, scale)
-      .then(() => current && setLaidOut((n) => n + 1))
+      .text(textLayer, at)
+      .then(() => {
+        if (!current) return;
+        textScale.current = at;
+        stretchText(textLayer);
+        setLaidOut((n) => n + 1);
+      })
       .catch(() => {});
     return () => {
       current = false;
     };
-  }, [page, scale, near]);
+  }, [page, near]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new zoom: the text isn't laid out again, nor resized (thousands of pieces, each time: slow),
+  // but stretched by the graphics card. What's on it isn't measured again: it's kept in the page's
+  // points, shown at the zoom (so it moves with the page at once).
+  useLayoutEffect(() => {
+    const textLayer = text.current;
+    if (!textLayer || textScale.current === null) return;
+    stretchText(textLayer);
+  }, [scale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const layer = text.current;
     const pageBox = box.current;
     if (!laidOut || !layer || !pageBox) return;
-    const origin = pageBox.getBoundingClientRect();
-    const highlighted = annotations.flatMap((a) => (a.type === "highlight" ? [{ key: `a:${a.id}`, rects: quoteRects(layer, a.quote, origin, a.nth), annotation: a }] : []));
+    const onPage = onPageOf(pageBox, size.width, laidAt.current);
+    const highlighted = annotations.flatMap((a) => (a.type === "highlight" ? [{ key: `a:${a.id}`, rects: quoteRects(layer, a.quote, onPage, a.nth), annotation: a }] : []));
     // (A passage cited without a highlight of its own is highlighted too.)
     // (Passages notes cite are underlined, highlighted or not.)
-    const cited = citations.flatMap((c) => (c.quote === undefined ? [] : [{ key: keyOf(c), rects: quoteRects(layer, c.quote, origin, c.nth) }]));
+    const cited = citations.flatMap((c) => (c.quote === undefined ? [] : [{ key: keyOf(c), rects: quoteRects(layer, c.quote, onPage, c.nth) }]));
     const next = [...highlighted, ...cited];
     // (Unchanged: the page isn't drawn again.)
     setHighlights((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
-    onMarks(number, Object.fromEntries(cited.map((c) => [c.key, c.rects[0]?.top ?? 0])));
-  }, [laidOut, annotations, citations, number, onMarks]);
+  }, [laidOut, annotations, citations]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where the passages notes cite are, at the zoom, for the margin.
+  useEffect(() => {
+    if (!laidOut) return;
+    onMarks(number, Object.fromEntries(highlights.filter((h) => !h.annotation).map((h) => [h.key, (h.rects[0]?.top ?? 0) * scale])));
+  }, [laidOut, highlights, scale, number, onMarks]);
 
   // Where the words linking to notes are, once the page's text is there.
   const [linkBoxes, setLinkBoxes] = useState<{ link: PageLink; rects: Rect[] }[]>([]);
@@ -1751,8 +1837,8 @@ const Page = memo(function Page({
     const layer = text.current;
     const pageBox = box.current;
     if (!laidOut || !layer || !pageBox) return;
-    const origin = pageBox.getBoundingClientRect();
-    const next = pageLinks.map((link) => ({ link, rects: quoteRects(layer, link.quote, origin, link.nth) })).filter((l) => l.rects.length);
+    const onPage = onPageOf(pageBox, size.width, laidAt.current);
+    const next = pageLinks.map((link) => ({ link, rects: quoteRects(layer, link.quote, onPage, link.nth) })).filter((l) => l.rects.length);
     setLinkBoxes((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
   }, [laidOut, pageLinks]);
 
@@ -1766,7 +1852,7 @@ const Page = memo(function Page({
       setFoundBoxes((current) => (current.length ? [] : current));
       return;
     }
-    const origin = pageBox.getBoundingClientRect();
+    const onPage = onPageOf(pageBox, size.width, laidAt.current);
     const { text: pageText, chars } = layerFindText(layer);
     const boxes = matchesIn(pageText, findQuery, true).map((match, nth) => {
       const range = layer.ownerDocument.createRange();
@@ -1776,7 +1862,7 @@ const Page = memo(function Page({
       range.setEnd(end.node, end.offset + 1);
       const rects = [...(range.getClientRects?.() ?? [])].filter((r) => r.width > 0 && r.height > 0);
       return {
-        rects: byLine(rects.map((r) => ({ left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height }))),
+        rects: byLine(rects.map(onPage)),
         current: nth === foundCurrent,
       };
     });
@@ -1784,7 +1870,8 @@ const Page = memo(function Page({
     const shown = boxes.find((b) => b.current)?.rects;
     if (shown?.length && seek !== shownSeek.current) {
       shownSeek.current = seek;
-      onFoundAt(number, Math.min(...shown.map((r) => r.top)), Math.max(...shown.map((r) => r.top + r.height)));
+      const at = laidAt.current;
+      onFoundAt(number, Math.min(...shown.map((r) => r.top * at)), Math.max(...shown.map((r) => (r.top + r.height) * at)));
     }
   }, [laidOut, findQuery, foundCurrent, seek, number, onFoundAt]);
 
@@ -1815,7 +1902,7 @@ const Page = memo(function Page({
     if (!origin) return;
     const x = clientX - origin.left;
     const y = clientY - origin.top;
-    const inside = (r: Rect) => x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height;
+    const inside = (r: Rect) => x >= r.left * scale && x <= (r.left + r.width) * scale && y >= r.top * scale && y <= (r.top + r.height) * scale;
     const under = highlights.filter((h) => !h.annotation && h.rects.some(inside));
     let keys = under.map((h) => h.key);
     // With the margin there: its notes about these passages light up, at once.
@@ -1837,7 +1924,7 @@ const Page = memo(function Page({
       return;
     }
     pendingKeys.current = wanted;
-    const rect = under[0].rects.find(inside)!;
+    const rect = zoomed(under[0].rects.find(inside)!, scale);
     citedTimer.current = setTimeout(
       () => {
         pendingKeys.current = null;
@@ -1860,7 +1947,7 @@ const Page = memo(function Page({
     for (const a of annotations) {
       if (a.type === "note" && inside({ left: a.x * scale, top: a.y * scale, width: NOTE_SIZE, height: NOTE_SIZE })) return a;
     }
-    const highlight = highlights.find((h) => h.annotation && h.rects.some(inside));
+    const highlight = highlights.find((h) => h.annotation && h.rects.some((r) => inside(zoomed(r, scale))));
     if (highlight) return highlight.annotation;
     return annotations.find((a) => a.type === "area" && inside({ left: a.x * scale, top: a.y * scale, width: a.width * scale, height: a.height * scale }));
   }
@@ -1903,11 +1990,19 @@ const Page = memo(function Page({
       role="img"
       aria-label={`Page ${number}`}
       data-page={number}
-      className={`relative shrink-0 bg-white shadow-[0_1px_4px_rgba(0,0,0,0.12)] ${choosingArea || placingNote ? "cursor-crosshair select-none" : ""}`}
+      // (No shadow: it would have the page painted again at each step of a pinch.)
+      className={`relative shrink-0 bg-white ${choosingArea || placingNote ? "cursor-crosshair select-none" : ""}`}
       style={{ width: size.width * scale, height: size.height * scale }}
     >
-      <canvas ref={canvas} className="block" />
-      <div ref={text} className={`textLayer ${choosingArea || placingNote ? "pointer-events-none" : ""}`} />
+      {/* (Stretched to the page's size while it's drawn again at a new zoom.) */}
+      {/* The drawing and the text are layers of their own for the graphics card ("will-change"), which
+          moves and stretches them as you zoom and scroll, rather than painting them again. */}
+      <canvas ref={canvas} className="block h-full w-full" style={{ willChange: "transform" }} />
+      <div
+        ref={text}
+        className={`textLayer ${choosingArea || placingNote ? "pointer-events-none" : ""}`}
+        style={{ willChange: "transform", transformOrigin: "0 0" }}
+      />
       {highlights.flatMap((h) =>
         h.rects.map((r, i) =>
           h.annotation ? (
@@ -1916,7 +2011,7 @@ const Page = memo(function Page({
               data-highlight
               data-colour={h.annotation.colour}
               className={`pointer-events-none absolute rounded-[2px] mix-blend-multiply ${HIGHLIGHTS[h.annotation.colour]}`}
-              style={{ left: r.left, top: r.top, width: r.width, height: r.height }}
+              style={zoomed(r, scale)}
             />
           ) : (
             // (Cited by a note: underlined, to see what the note is about.)
@@ -1924,7 +2019,7 @@ const Page = memo(function Page({
               key={`${h.key}-${i}`}
               data-cited
               className="pointer-events-none absolute border-b-[1.5px] border-amber-500/80"
-              style={{ left: r.left, top: r.top, width: r.width, height: r.height }}
+              style={zoomed(r, scale)}
             />
           ),
         ),
@@ -1950,7 +2045,7 @@ const Page = memo(function Page({
             key={`found-${i}-${j}`}
             data-found={b.current ? "current" : ""}
             className={`pointer-events-none absolute rounded-[2px] mix-blend-multiply ${b.current ? "bg-orange-400/60" : "bg-yellow-300/50"}`}
-            style={{ left: r.left, top: r.top, width: r.width, height: r.height }}
+            style={zoomed(r, scale)}
           />
         )),
       )}
@@ -1994,7 +2089,7 @@ const Page = memo(function Page({
           note={targetOfLink(pdf, link)}
           to={link.to}
           title={link.title}
-          rects={rects}
+          rects={rects.map((r) => zoomed(r, scale))}
           inactive={choosingArea || placingNote}
           onOpen={() => onOpenPageLink(link)}
           onMenu={(x, y) => onPageLinkMenu(link, x, y)}
@@ -2009,13 +2104,13 @@ const Page = memo(function Page({
             .map((r) => [`${r.left},${r.top},${r.width},${r.height}`, r] as const),
         ),
       ].map(([at, r]) => (
-        <div key={`pointed-${at}`} data-pointed className={POINTED} style={{ left: r.left, top: r.top, width: r.width, height: r.height }} />
+        <div key={`pointed-${at}`} data-pointed className={POINTED} style={zoomed(r, scale)} />
       ))}
       {pointed &&
         // (A colour of its own, not one highlights can have: it stands out from them.)
         (pointed.quote !== undefined
           ? (highlights.find((h) => h.key === keyOf(pointed))?.rects ?? []).map((r, i) => (
-              <div key={`pointed-${i}`} data-pointed className={POINTED} style={{ left: r.left, top: r.top, width: r.width, height: r.height }} />
+              <div key={`pointed-${i}`} data-pointed className={POINTED} style={zoomed(r, scale)} />
             ))
           : pointed.area
             ? [<div key="pointed" data-pointed className={POINTED} style={areaStyle(pointed.area, scale)} />]
@@ -2186,6 +2281,16 @@ const keyOf = (c: Citation) =>
  * each of its characters is.
  */
 function layerText(layer: HTMLElement) {
+  // (Read once per layout: it's the same for each passage looked for, and at each zoom.)
+  const kept = layerTexts.get(layer);
+  if (kept && kept.first === layer.firstChild && kept.last === layer.lastChild && kept.count === layer.childNodes.length) return kept.read;
+  const read = readLayerText(layer);
+  layerTexts.set(layer, { first: layer.firstChild, last: layer.lastChild, count: layer.childNodes.length, read });
+  return read;
+}
+const layerTexts = new WeakMap<HTMLElement, { first: Node | null; last: Node | null; count: number; read: ReturnType<typeof readLayerText> }>();
+
+function readLayerText(layer: HTMLElement) {
   const chars: { node: Text; offset: number }[] = [];
   let text = "";
   const walker = layer.ownerDocument.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
@@ -2288,7 +2393,7 @@ function overlapping(layer: HTMLElement, a: { quote: string; nth: number }, b: {
  * Where a passage is in a page's text layer, from the page's top left: a box per line (the text's
  * pieces on a line, which can overlap, made one).
  */
-function quoteRects(layer: HTMLElement, quote: string, origin: DOMRect, nth = 1): Rect[] {
+function quoteRects(layer: HTMLElement, quote: string, onPage: (r: Rect) => Rect, nth = 1): Rect[] {
   const { text, chars } = layerText(layer);
   const found = findQuote(text, quote, nth);
   if (!found) return [];
@@ -2298,7 +2403,23 @@ function quoteRects(layer: HTMLElement, quote: string, origin: DOMRect, nth = 1)
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset + 1);
   const rects = [...(range.getClientRects?.() ?? [])].filter((r) => r.width > 0 && r.height > 0);
-  return byLine(rects.map((r) => ({ left: r.left - origin.left, top: r.top - origin.top, width: r.width, height: r.height })));
+  return byLine(rects.map(onPage));
+}
+
+/**
+ * A box measured on screen, in the page's points from its top left (`width`: the page's, in points;
+ * `scale`: its zoom). Measured as shown: the pages can be shown at another size for a moment
+ * (gliding to a new zoom, or pinched).
+ */
+function onPageOf(page: HTMLElement, width: number, scale: number): (r: Rect) => Rect {
+  const origin = page.getBoundingClientRect();
+  const by = origin.width > 0 && width > 0 ? width / origin.width : 1 / scale;
+  return (r) => ({ left: (r.left - origin.left) * by, top: (r.top - origin.top) * by, width: r.width * by, height: r.height * by });
+}
+
+/** A box in a page's points, at a zoom: where it's shown on the page. */
+function zoomed(r: Rect, scale: number): Rect {
+  return { left: r.left * scale, top: r.top * scale, width: r.width * scale, height: r.height * scale };
 }
 
 /** Boxes on the same line (their middles level), made one box each. */

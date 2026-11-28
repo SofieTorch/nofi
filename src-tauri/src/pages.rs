@@ -16,6 +16,13 @@ pub struct PagePicture {
     pub height: f64,
 }
 
+/// A page's size, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct PageSize {
+    pub width: f64,
+    pub height: f64,
+}
+
 /// A place in the note's text on its pages: where the text is (in UTF-16 code units, as the editor
 /// counts), the page (from 0), and how far down and across it (in points from the page's top left).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -77,6 +84,38 @@ impl Pages {
                 height: page.frame.height().to_pt(),
             })
             .collect()
+    }
+
+    /// The pages' sizes (without drawing them).
+    pub fn sizes(&self) -> Vec<PageSize> {
+        self.document
+            .pages()
+            .iter()
+            .map(|page| PageSize { width: page.frame.width().to_pt(), height: page.frame.height().to_pt() })
+            .collect()
+    }
+
+    /// A page drawn as a PNG picture, `pixels_per_point` pixels for each of its points (none if
+    /// there's no such page). Quick to show, and to zoom: an SVG of a page, with every letter a
+    /// shape, made the window slow to draw it.
+    pub fn picture(&self, page: usize, pixels_per_point: f32) -> Option<Vec<u8>> {
+        let page = self.document.pages().get(page)?;
+        let options = typst_render::RenderOptions { pixel_per_pt: (pixels_per_point.clamp(0.1, 16.0) as f64).into(), ..Default::default() };
+        typst_render::render(page, &options).encode_png().ok()
+    }
+
+    /// A piece of a page drawn as a PNG picture: the part `width` × `height` points big, `x`, `y`
+    /// points from its top left (none if there's no such page). Zoomed in, a whole page's picture
+    /// would be huge and slow to draw: only the part in view is drawn sharp, piece by piece.
+    pub fn piece(&self, page: usize, pixels_per_point: f32, x: f64, y: f64, width: f64, height: f64) -> Option<Vec<u8>> {
+        let mut piece = self.document.pages().get(page)?.clone();
+        // (The page moved under a frame the piece's size: what's outside it isn't drawn.)
+        let mut frame = Frame::hard(typst::layout::Size::new(Abs::pt(width.max(1.0)), Abs::pt(height.max(1.0))));
+        frame.push_frame(Point::new(Abs::pt(-x), Abs::pt(-y)), piece.frame.clone());
+        piece.frame = frame;
+        piece.bleed = Default::default();
+        let options = typst_render::RenderOptions { pixel_per_pt: (pixels_per_point.clamp(0.1, 16.0) as f64).into(), ..Default::default() };
+        typst_render::render(&piece, &options).encode_png().ok()
     }
 
     /// The pages as a PDF file's bytes, the way Typst exports them.
