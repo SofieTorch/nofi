@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import type { Format } from "./formatting";
 import { blockHandles } from "./blockHandles";
 import { checklists } from "./checklists";
+import { citationSource, shownCitations } from "./citations";
 import { codeBlocks } from "./codeBlocks";
 import { columnBlocks } from "./columns";
 import { drawnBlocks } from "./drawnBlocks";
@@ -24,7 +25,10 @@ import { suggestions, typstSuggestions } from "./typstSuggestions";
  * columns) is left to the note's editor. On a board's card, only the writing itself: no handles,
  * folds, properties or columns; a card that only shows a note (`readOnly`) has no toolbar or menus.
  */
-export function editorFeatures(format: Format, { inColumn = false, inCard = false, readOnly = false } = {}) {
+export function editorFeatures(
+  format: Format,
+  { inColumn = false, inCard = false, readOnly = false } = {},
+) {
   const typst = format === "typst";
   if (inCard) {
     return [
@@ -34,12 +38,22 @@ export function editorFeatures(format: Format, { inColumn = false, inCard = fals
       images(format),
       typst ? drawnBlocks() : [],
       followNoteLinks(format),
+      typst ? shownCitations() : [],
       readOnly
         ? []
         : [
             paragraphs(format),
             formatToolbar(format),
-            typst ? typstSuggestions([slashMenu("typst"), noteLinkSource("typst")]) : suggestions([slashMenu("markdown"), noteLinkSource("markdown")]),
+            typst
+              ? typstSuggestions([
+                  slashMenu("typst"),
+                  noteLinkSource("typst"),
+                  citationSource(),
+                ])
+              : suggestions([
+                  slashMenu("markdown"),
+                  noteLinkSource("markdown"),
+                ]),
           ],
     ];
   }
@@ -58,6 +72,13 @@ export function editorFeatures(format: Format, { inColumn = false, inCard = fals
     typst ? drawnBlocks() : [],
     typst ? tableBar() : [],
     followNoteLinks(format),
-    typst ? typstSuggestions([slashMenu("typst"), noteLinkSource("typst")]) : suggestions([slashMenu("markdown"), noteLinkSource("markdown")]),
+    typst ? shownCitations() : [],
+    typst
+      ? typstSuggestions([
+          slashMenu("typst"),
+          noteLinkSource("typst"),
+          citationSource({ addBibliography: !inColumn }),
+        ])
+      : suggestions([slashMenu("markdown"), noteLinkSource("markdown")]),
   ];
 }

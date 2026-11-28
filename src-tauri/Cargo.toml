@@ -38,6 +38,9 @@ typst-render = "0.15.1"
 # Drawing PDFs' pages (the renderer Typst uses for PDF images), and sending pictures to the window.
 hayro = { version = "0.7.1", default-features = false }
 png = "0.18"
+# Citation keys made from authors' names, without their accents (vaswani2017, garciamarquez2020).
+unicode-normalization = "0.1.26"
+hayagriva = "0.10.1"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

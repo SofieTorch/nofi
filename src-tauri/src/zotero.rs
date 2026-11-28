@@ -258,32 +258,7 @@ pub fn pdf_of(data: &Path, id: &str) -> Result<PathBuf, String> {
     let db = &copy.db;
     let failed = |e: rusqlite::Error| format!("Couldn't read the Zotero library: {e}");
     let missing = || "This paper isn't in the Zotero library.".to_string();
-
-    let (library, key) = match id.strip_prefix("groups/").and_then(|rest| rest.split_once('/')) {
-        Some((group, key)) => {
-            let library: Option<i64> = db
-                .query_row("SELECT libraryID FROM groups WHERE groupID = ?1", [group], |row| row.get(0))
-                .optional()
-                .map_err(failed)?;
-            (library.ok_or_else(missing)?, key)
-        }
-        None => {
-            let library: Option<i64> = db
-                .query_row("SELECT libraryID FROM libraries WHERE type = 'user'", [], |row| row.get(0))
-                .optional()
-                .map_err(failed)?;
-            (library.ok_or_else(missing)?, id)
-        }
-    };
-    let item: i64 = db
-        .query_row(
-            "SELECT itemID FROM items WHERE libraryID = ?1 AND key = ?2 AND itemID NOT IN (SELECT itemID FROM deletedItems)",
-            rusqlite::params![library, key],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(failed)?
-        .ok_or_else(missing)?;
+    let item = item_of(db, id).map_err(failed)?.ok_or_else(missing)?;
     let attachment: Option<(String, i64, Option<String>)> = db
         .query_row(
             "SELECT i.key, a.linkMode, a.path FROM itemAttachments a JOIN items i USING (itemID)
@@ -308,6 +283,98 @@ pub fn pdf_of(data: &Path, id: &str) -> Result<PathBuf, String> {
     } else {
         Err("The PDF isn't on this computer yet: open it once in Zotero to download it.".into())
     }
+}
+
+/// The item in the database with an id (as in `Item`), unless it's not there (or deleted).
+fn item_of(db: &Connection, id: &str) -> rusqlite::Result<Option<i64>> {
+    let (library, key): (Option<i64>, &str) = match id.strip_prefix("groups/").and_then(|rest| rest.split_once('/')) {
+        Some((group, key)) => (db.query_row("SELECT libraryID FROM groups WHERE groupID = ?1", [group], |row| row.get(0)).optional()?, key),
+        None => (db.query_row("SELECT libraryID FROM libraries WHERE type = 'user'", [], |row| row.get(0)).optional()?, id),
+    };
+    let Some(library) = library else { return Ok(None) };
+    db.query_row(
+        "SELECT itemID FROM items WHERE libraryID = ?1 AND key = ?2 AND itemID NOT IN (SELECT itemID FROM deletedItems)",
+        rusqlite::params![library, key],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// A paper's details, to cite it (see citations.rs).
+#[derive(Debug, Clone)]
+pub struct Reference {
+    /// Its id, as in `Item`.
+    pub id: String,
+    /// Zotero's item type, like `journalArticle` or `conferencePaper`.
+    pub kind: String,
+    /// Its fields, by Zotero's names for them (`title`, `date`, `publicationTitle`, `DOI`, `extra`…).
+    pub fields: HashMap<String, String>,
+    /// Its authors, editors…, in order.
+    pub creators: Vec<Creator>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Creator {
+    /// Empty for a name in one piece, like an organisation's.
+    pub first: String,
+    pub last: String,
+    /// Zotero's creator type: `author`, `editor`…
+    pub role: String,
+}
+
+/// The details of the papers with these ids (those still in the library, in the same order).
+pub fn read_references(data: &Path, ids: &[String]) -> Result<Vec<Reference>, String> {
+    let copy = open_copy(data)?;
+    let db = &copy.db;
+    let failed = |e: rusqlite::Error| format!("Couldn't read the Zotero library: {e}");
+    let mut references = Vec::new();
+    for id in ids {
+        let Some(item) = item_of(db, id).map_err(failed)? else { continue };
+        references.push(reference(db, item, id).map_err(failed)?);
+    }
+    Ok(references)
+}
+
+fn reference(db: &Connection, item: i64, id: &str) -> rusqlite::Result<Reference> {
+    let kind: String = db.query_row(
+        "SELECT t.typeName FROM items i JOIN itemTypes t USING (itemTypeID) WHERE i.itemID = ?1",
+        [item],
+        |row| row.get(0),
+    )?;
+    let mut fields = HashMap::new();
+    let mut statement = db.prepare(
+        "SELECT f.fieldName, v.value FROM itemData d JOIN fieldsCombined f USING (fieldID)
+         JOIN itemDataValues v USING (valueID) WHERE d.itemID = ?1",
+    )?;
+    for row in statement.query_map([item], |row| Ok((row.get::<_, String>(0)?, row.get::<_, rusqlite::types::Value>(1)?)))? {
+        let (field, value) = row?;
+        let value = match value {
+            rusqlite::types::Value::Text(text) => text,
+            rusqlite::types::Value::Integer(n) => n.to_string(),
+            rusqlite::types::Value::Real(n) => n.to_string(),
+            _ => continue,
+        };
+        if !value.trim().is_empty() {
+            fields.insert(field, value);
+        }
+    }
+    let mut statement = db.prepare(
+        "SELECT c.firstName, c.lastName, t.creatorType FROM itemCreators ic JOIN creators c USING (creatorID)
+         LEFT JOIN creatorTypes t USING (creatorTypeID) WHERE ic.itemID = ?1 ORDER BY ic.orderIndex",
+    )?;
+    let creators = statement
+        .query_map([item], |row| {
+            Ok(Creator {
+                first: row.get::<_, Option<String>>(0)?.unwrap_or_default().trim().to_string(),
+                last: row.get::<_, Option<String>>(1)?.unwrap_or_default().trim().to_string(),
+                role: row.get::<_, Option<String>>(2)?.unwrap_or_else(|| "author".into()),
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|c| !c.last.is_empty() || !c.first.is_empty())
+        .collect();
+    Ok(Reference { id: id.to_string(), kind, fields, creators })
 }
 
 /// A paper's PDF (its id as in `Item`).

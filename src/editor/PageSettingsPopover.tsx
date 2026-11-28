@@ -65,15 +65,22 @@ export function PageSettingsPopover({ text, onChangeText, onClose }: Props) {
   const [settings, setSettings] = useState<ReadPageSettings>({ values: {}, locked: [] });
   const [fontNames, setFontNames] = useState<string[]>([]);
   const [problem, setProblem] = useState<string>();
+  const [citations, setCitations] = useState<api.CitationStyle>({ cites: false, style: null, locked: false });
+  const [styles, setStyles] = useState<[string, string][]>([]);
   const popover = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let current = true;
     api.readPageSettings(text).then((read) => current && setSettings(read), () => {});
+    api.readCitationStyle(text).then((read) => current && setCitations(read), () => {});
     return () => {
       current = false;
     };
   }, [text]);
+
+  useEffect(() => {
+    if (citations.cites && !styles.length) api.citationStyles().then(setStyles, () => {});
+  }, [citations.cites, styles.length]);
 
   useEffect(() => {
     loadFonts().then(setFontNames);
@@ -99,6 +106,15 @@ export function PageSettingsPopover({ text, onChangeText, onClose }: Props) {
   async function change(setting: PageSetting) {
     try {
       onChangeText(await api.changePageSetting(text, setting));
+      setProblem(undefined);
+    } catch (reason) {
+      setProblem(String(reason));
+    }
+  }
+
+  async function changeCitationStyle(style: string | null) {
+    try {
+      onChangeText(await api.changeCitationStyle(text, style));
       setProblem(undefined);
     } catch (reason) {
       setProblem(String(reason));
@@ -287,6 +303,30 @@ export function PageSettingsPopover({ text, onChangeText, onClose }: Props) {
           )}
         </select>
       </Field>
+      {citations.cites && (
+        <>
+          <div className="my-2 h-px bg-neutral-100" />
+          <Field label="Citation style" locked={citations.locked}>
+            <select
+              aria-label="Citation style"
+              value={citations.style ?? ""}
+              disabled={citations.locked}
+              onChange={(e) => changeCitationStyle(e.target.value || null)}
+              className={control}
+            >
+              <option value="">IEEE (default)</option>
+              {styles.map(([name, label]) => (
+                <option key={name} value={name}>
+                  {label}
+                </option>
+              ))}
+              {citations.style && !styles.some(([name]) => name === citations.style) && (
+                <option value={citations.style}>{citations.style}</option>
+              )}
+            </select>
+          </Field>
+        </>
+      )}
     </div>
   );
 }

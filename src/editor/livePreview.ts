@@ -12,10 +12,19 @@ import {
 } from "@codemirror/view";
 import { mdiCommentTextOutline } from "@mdi/js";
 import { cssColour } from "./colours";
-import { drawnMaths, findFormatting, hiddenMarkers, isBeingEdited, type Format, type Span } from "./formatting";
+import {
+  drawnMaths,
+  findFormatting,
+  hiddenMarkers,
+  isBeingEdited,
+  type Format,
+  type Span,
+} from "./formatting";
 import { listIndents, listTheme } from "./listIndents";
 import { drawnPicture, drawPicture, type MathsPicture } from "./mathsPictures";
 import { followAddress, quotedAddress } from "./noteLinks";
+import { typstCode } from "./typstFormatting";
+import { CODE_FONT } from "../ui/codeFont";
 
 /** Maths drawn by Typst, shown in place of its source until the cursor goes into it. */
 class MathsWidget extends WidgetType {
@@ -95,12 +104,19 @@ class MarginNote extends WidgetType {
   }
 
   eq(other: MarginNote) {
-    return other.kind === this.kind && other.text === this.text && other.number === this.number && other.source === this.source;
+    return (
+      other.kind === this.kind &&
+      other.text === this.text &&
+      other.number === this.number &&
+      other.source === this.source
+    );
   }
 
   /** The note's text, its links as links (clicking one follows it). */
   private content() {
-    const links = findFormatting(this.source, "typst").filter((span) => span.kind === "link");
+    const links = findFormatting(this.source, "typst").filter(
+      (span) => span.kind === "link",
+    );
     const parts: (string | HTMLElement)[] = [];
     let at = 0;
     for (const link of links) {
@@ -111,14 +127,17 @@ class MarginNote extends WidgetType {
       const element = document.createElement("span");
       element.className = "cm-link";
       element.dataset.address = address;
-      element.textContent = plain(this.source.slice(link.markers[0].to, link.markers[1].from));
+      element.textContent = plain(
+        this.source.slice(link.markers[0].to, link.markers[1].from),
+      );
       parts.push(element);
       at = link.to;
     }
     parts.push(plain(this.source.slice(at)));
     if (typeof parts[0] === "string") parts[0] = parts[0].trimStart();
     const last = parts.length - 1;
-    if (typeof parts[last] === "string") parts[last] = (parts[last] as string).trimEnd();
+    if (typeof parts[last] === "string")
+      parts[last] = (parts[last] as string).trimEnd();
     return parts.filter((part) => part !== "");
   }
 
@@ -131,11 +150,15 @@ class MarginNote extends WidgetType {
     const mark = document.createElement("span");
     if (footnote) mark.textContent = String(this.number);
     // A comment is marked in the text with a small message icon.
-    else mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${mdiCommentTextOutline}"/></svg>`;
+    else
+      mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${mdiCommentTextOutline}"/></svg>`;
     const note = document.createElement("span");
     note.className = `cm-sidenote ${footnote ? "cm-margin-right" : "cm-margin-left"}`;
     note.setAttribute("role", "note");
-    note.setAttribute("aria-label", footnote ? `Footnote ${this.number}` : "Comment");
+    note.setAttribute(
+      "aria-label",
+      footnote ? `Footnote ${this.number}` : "Comment",
+    );
     if (footnote) {
       const number = document.createElement("strong");
       number.textContent = `${this.number}.`;
@@ -147,10 +170,24 @@ class MarginNote extends WidgetType {
     reference.addEventListener("mousedown", (event) => {
       event.preventDefault();
       // A link in it is followed (in a new pane, with ⌘).
-      const link = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-address]") : null;
-      if (link && followAddress(view, link.dataset.address!, "typst", event.metaKey || event.ctrlKey)) return;
+      const link =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-address]")
+          : null;
+      if (
+        link &&
+        followAddress(
+          view,
+          link.dataset.address!,
+          "typst",
+          event.metaKey || event.ctrlKey,
+        )
+      )
+        return;
       view.focus();
-      view.dispatch({ selection: { anchor: view.posAtDOM(reference) + this.codeStart } });
+      view.dispatch({
+        selection: { anchor: view.posAtDOM(reference) + this.codeStart },
+      });
     });
     return reference;
   }
@@ -197,7 +234,10 @@ class TaskBox extends WidgetType {
       const open = view.state.sliceDoc(at, at + 20).indexOf("[");
       if (open < 0) return;
       const mark = at + open + 1;
-      view.dispatch({ changes: { from: mark, to: mark + 1, insert: this.checked ? " " : "x" }, userEvent: "input.task" });
+      view.dispatch({
+        changes: { from: mark, to: mark + 1, insert: this.checked ? " " : "x" },
+        userEvent: "input.task",
+      });
     });
     wrapper.append(box);
     return wrapper;
@@ -243,26 +283,38 @@ class QuotationMark extends WidgetType {
     return mark;
   }
 }
-const quotationMarks = [Decoration.replace({ widget: new QuotationMark("“") }), Decoration.replace({ widget: new QuotationMark("”") })];
+const quotationMarks = [
+  Decoration.replace({ widget: new QuotationMark("“") }),
+  Decoration.replace({ widget: new QuotationMark("”") }),
+];
 
 /** A setting's value, like `red` in `fill: red`. */
-const fillOf = (args: string | undefined) => /(?:^|,)\s*fill:\s*((?:[^,()]|\([^()]*\))+)/.exec(args ?? "")?.[1];
+const fillOf = (args: string | undefined) =>
+  /(?:^|,)\s*fill:\s*((?:[^,()]|\([^()]*\))+)/.exec(args ?? "")?.[1];
 
 /** Styles whose look depends on their settings (colours, sizes, fonts). */
 function coloured(span: Span) {
   const colour = cssColour(fillOf(span.args) ?? "");
   if (span.kind === "text") {
-    const size = /(?:^|,)\s*size:\s*([\d.]+(?:em|pt))/.exec(span.args ?? "")?.[1];
+    const size = /(?:^|,)\s*size:\s*([\d.]+(?:em|pt))/.exec(
+      span.args ?? "",
+    )?.[1];
     const font = /(?:^|,)\s*font:\s*"([^"]+)"/.exec(span.args ?? "")?.[1];
     const style = [
       colour && `color: ${colour}`,
       size && `font-size: ${size}`,
       font && `font-family: "${font}"`,
     ].filter(Boolean);
-    return style.length ? Decoration.mark({ attributes: { style: style.join("; ") } }) : null;
+    return style.length
+      ? Decoration.mark({ attributes: { style: style.join("; ") } })
+      : null;
   }
   return colour
-    ? Decoration.mark({ tagName: "mark", class: "cm-highlight", attributes: { style: `background-color: ${colour}` } })
+    ? Decoration.mark({
+        tagName: "mark",
+        class: "cm-highlight",
+        attributes: { style: `background-color: ${colour}` },
+      })
     : content.highlight;
 }
 
@@ -275,23 +327,39 @@ function lineStyle(span: Span) {
       return Decoration.line({ class: "cm-quote" });
     case "callout": {
       const colour = cssColour(fillOf(span.args) ?? "");
-      return Decoration.line({ class: "cm-callout", attributes: colour ? { style: `background-color: ${colour}` } : {} });
+      return Decoration.line({
+        class: "cm-callout",
+        attributes: colour ? { style: `background-color: ${colour}` } : {},
+      });
     }
     case "indent": {
-      const left = /left:\s*([\d.]+(?:em|pt|cm|mm|in))/.exec(span.args ?? "")?.[1];
-      return Decoration.line({ class: "cm-indented", attributes: left ? { style: `padding-left: ${left}` } : {} });
+      const left = /left:\s*([\d.]+(?:em|pt|cm|mm|in))/.exec(
+        span.args ?? "",
+      )?.[1];
+      return Decoration.line({
+        class: "cm-indented",
+        attributes: left ? { style: `padding-left: ${left}` } : {},
+      });
     }
     default:
-      return Decoration.line({ class: `cm-align-${span.args?.trim() ?? "left"}` });
+      return Decoration.line({
+        class: `cm-align-${span.args?.trim() ?? "left"}`,
+      });
   }
 }
+/** Typst code in the note, like #lorem(5): code, not its text. */
+const typstCodeMark = Decoration.mark({ class: "cm-typst-code" });
 const whole = {
   math: Decoration.mark({ class: "cm-math" }),
   comment: Decoration.mark({ class: "cm-comment" }),
 };
 const heading = (level: number) =>
   Decoration.line({
-    attributes: { role: "heading", "aria-level": String(level), class: `cm-heading cm-heading-${level}` },
+    attributes: {
+      role: "heading",
+      "aria-level": String(level),
+      class: `cm-heading cm-heading-${level}`,
+    },
   });
 
 function decorate(view: EditorView, format: Format): DecorationSet {
@@ -300,15 +368,23 @@ function decorate(view: EditorView, format: Format): DecorationSet {
   // While you're not in the note, nothing is being edited: show it fully formatted.
   const cursors = view.hasFocus ? view.state.selection.ranges : [];
   const hidden = hiddenMarkers(spans, cursors, text);
-  const isHidden = (range: { from: number }) => hidden.some((h) => h.from === range.from);
+  const isHidden = (range: { from: number }) =>
+    hidden.some((h) => h.from === range.from);
   const drawn = format === "typst" ? drawnMaths(spans, cursors) : [];
 
-  const footnotes = spans.filter((span) => span.kind === "footnote").sort((a, b) => a.from - b.from);
+  const footnotes = spans
+    .filter((span) => span.kind === "footnote")
+    .sort((a, b) => a.from - b.from);
   const decorations: Ranged<Decoration>[] = [];
   const inMargins: Span[] = [];
   for (const span of spans) {
     // Styles inside a note that went to the margin are shown there as plain text.
-    if (inMargins.some((note) => note !== span && note.from <= span.from && span.to <= note.to)) continue;
+    if (
+      inMargins.some(
+        (note) => note !== span && note.from <= span.from && span.to <= note.to,
+      )
+    )
+      continue;
     // Footnotes (on one line) and comments go in the margin, unless they're being edited.
     const inMargin =
       format === "typst" &&
@@ -321,14 +397,27 @@ function decorate(view: EditorView, format: Format): DecorationSet {
         ? text.slice(span.markers[0].to, span.markers[1].from)
         : text.slice(span.from + 2, span.to);
       const codeStart = footnote ? span.markers[0].to - span.from : 2;
-      const note = new MarginNote(span.kind as "footnote" | "comment", plain(source).trim(), footnotes.indexOf(span) + 1, codeStart, source);
-      decorations.push(Decoration.replace({ widget: note }).range(span.from, span.to));
+      const note = new MarginNote(
+        span.kind as "footnote" | "comment",
+        plain(source).trim(),
+        footnotes.indexOf(span) + 1,
+        codeStart,
+        source,
+      );
+      decorations.push(
+        Decoration.replace({ widget: note }).range(span.from, span.to),
+      );
       inMargins.push(span);
       continue;
     }
     if (span.kind === "divider") {
       if (!isBeingEdited(span, cursors)) {
-        decorations.push(Decoration.replace({ widget: new DividerWidget() }).range(span.from, span.to));
+        decorations.push(
+          Decoration.replace({ widget: new DividerWidget() }).range(
+            span.from,
+            span.to,
+          ),
+        );
       }
       continue;
     }
@@ -338,20 +427,35 @@ function decorate(view: EditorView, format: Format): DecorationSet {
       if (isBeingEdited(span, cursors)) {
         decorations.push(marker.range(span.from, span.to));
       } else {
-        const widget = new TaskBox(!!span.checked, plain(text.slice(span.to, line.to)).trim());
-        decorations.push(Decoration.replace({ widget }).range(span.from, span.to));
+        const widget = new TaskBox(
+          !!span.checked,
+          plain(text.slice(span.to, line.to)).trim(),
+        );
+        decorations.push(
+          Decoration.replace({ widget }).range(span.from, span.to),
+        );
       }
       continue;
     }
     // (Maths over several lines is shown as it's written: a picture can't replace line breaks here.)
-    if (drawn.includes(span) && !text.slice(span.from, span.to).includes("\n")) {
-      const widget = new MathsWidget(text.slice(span.from, span.to), !!span.display);
-      decorations.push(Decoration.replace({ widget }).range(span.from, span.to));
+    if (
+      drawn.includes(span) &&
+      !text.slice(span.from, span.to).includes("\n")
+    ) {
+      const widget = new MathsWidget(
+        text.slice(span.from, span.to),
+        !!span.display,
+      );
+      decorations.push(
+        Decoration.replace({ widget }).range(span.from, span.to),
+      );
       continue;
     }
     decorations.push(...decorationsFor(view, span));
     if (span.kind === "quotation" && isHidden(span.markers[0])) {
-      span.markers.forEach((m, n) => decorations.push(quotationMarks[n].range(m.from, m.to)));
+      span.markers.forEach((m, n) =>
+        decorations.push(quotationMarks[n].range(m.from, m.to)),
+      );
       continue;
     }
     for (const m of span.markers) {
@@ -360,13 +464,19 @@ function decorate(view: EditorView, format: Format): DecorationSet {
     }
   }
   decorations.push(...listIndents(view.state.doc, spans));
+  if (format === "typst")
+    decorations.push(
+      ...typstCode(text).map((r) => typstCodeMark.range(r.from, r.to)),
+    );
   return Decoration.set(decorations, true);
 }
 
 function decorationsFor(view: EditorView, span: Span): Ranged<Decoration>[] {
   switch (span.kind) {
     case "heading":
-      return [heading(span.level ?? 1).range(view.state.doc.lineAt(span.from).from)];
+      return [
+        heading(span.level ?? 1).range(view.state.doc.lineAt(span.from).from),
+      ];
     case "bold":
     case "italic":
     case "strikethrough":
@@ -382,13 +492,17 @@ function decorationsFor(view: EditorView, span: Span): Ranged<Decoration>[] {
     case "quotation":
     case "code": {
       const [open, close] = span.markers;
-      return open.to < close.from ? [content[span.kind].range(open.to, close.from)] : [];
+      return open.to < close.from
+        ? [content[span.kind].range(open.to, close.from)]
+        : [];
     }
     case "highlight":
     case "text": {
       const [open, close] = span.markers;
       const look = coloured(span);
-      return look && open.to < close.from ? [look.range(open.to, close.from)] : [];
+      return look && open.to < close.from
+        ? [look.range(open.to, close.from)]
+        : [];
     }
     case "align":
     case "justify":
@@ -397,9 +511,14 @@ function decorationsFor(view: EditorView, span: Span): Ranged<Decoration>[] {
     case "indent": {
       const [open, close] = span.markers;
       const lines = [];
-      for (let line = view.state.doc.lineAt(open.to); ; line = view.state.doc.line(line.number + 1)) {
+      for (
+        let line = view.state.doc.lineAt(open.to);
+        ;
+        line = view.state.doc.line(line.number + 1)
+      ) {
         lines.push(lineStyle(span).range(line.from));
-        if (line.to >= close.from || line.number === view.state.doc.lines) break;
+        if (line.to >= close.from || line.number === view.state.doc.lines)
+          break;
       }
       return lines;
     }
@@ -426,7 +545,13 @@ const marginLayout = ViewPlugin.fromClass(
       this.arrange(view);
     }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.geometryChanged || update.viewportChanged || update.selectionSet || update.focusChanged) {
+      if (
+        update.docChanged ||
+        update.geometryChanged ||
+        update.viewportChanged ||
+        update.selectionSet ||
+        update.focusChanged
+      ) {
         this.arrange(update.view);
       }
     }
@@ -434,7 +559,9 @@ const marginLayout = ViewPlugin.fromClass(
       view.requestMeasure({
         key: this,
         read: () =>
-          [...view.contentDOM.querySelectorAll<HTMLElement>(".cm-sidenote")].map((note) => {
+          [
+            ...view.contentDOM.querySelectorAll<HTMLElement>(".cm-sidenote"),
+          ].map((note) => {
             const box = note.getBoundingClientRect();
             return {
               note,
@@ -494,35 +621,68 @@ const theme = EditorView.theme({
   ...listTheme,
   ".cm-heading .cm-marker": { fontWeight: "400" },
   ".cm-inline-code, .cm-math": {
-    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+    fontFamily: CODE_FONT,
     fontSize: "0.9em",
   },
-  ".cm-inline-code": { backgroundColor: "#f5f5f5", borderRadius: "4px", padding: "0.1em 0.25em" },
+  ".cm-inline-code": {
+    backgroundColor: "#f5f5f5",
+    borderRadius: "4px",
+    padding: "0.1em 0.25em",
+  },
   ".cm-math": { color: "#7c3aed" },
   ".cm-maths img": { display: "inline-block", verticalAlign: "middle" },
   // Inline maths sits on the line like text (its picture says how far below it reaches).
   ".cm-maths:not(.cm-maths-display) img": { verticalAlign: "baseline" },
-  ".cm-maths-display": { display: "block", textAlign: "center", padding: "0.4em 0" },
-  ".cm-maths-drawing": { color: "#a3a3a3", fontFamily: "ui-monospace, Menlo, monospace" },
+  ".cm-maths-display": {
+    display: "block",
+    textAlign: "center",
+    padding: "0.4em 0",
+  },
+  ".cm-maths-drawing": {
+    color: "#a3a3a3",
+    fontFamily: CODE_FONT,
+  },
   ".cm-maths-error": {
     color: "#dc2626",
-    fontFamily: "ui-monospace, Menlo, monospace",
+    fontFamily: CODE_FONT,
     fontSize: "0.9em",
     textDecoration: "underline wavy #f87171",
   },
   ".cm-comment": { color: "#a3a3a3" },
-  ".cm-highlight": { backgroundColor: "#fef08a", color: "inherit", borderRadius: "2px", padding: "0 1px" },
+  ".cm-typst-code": {
+    fontFamily: CODE_FONT,
+    fontSize: "0.85em",
+    color: "#9ca3af",
+  },
+  ".cm-highlight": {
+    backgroundColor: "#fef08a",
+    color: "inherit",
+    borderRadius: "2px",
+    padding: "0 1px",
+  },
   ".cm-smallcaps": { fontVariant: "small-caps" },
   ".cm-overline": { textDecoration: "overline" },
   ".cm-uppercase": { textTransform: "uppercase" },
   ".cm-lowercase": { textTransform: "lowercase" },
-  ".cm-link": { color: "#0b6e99", textDecoration: "underline", textUnderlineOffset: "2px" },
+  ".cm-link": {
+    color: "#0b6e99",
+    textDecoration: "underline",
+    textUnderlineOffset: "2px",
+  },
   ".cm-align-center": { textAlign: "center" },
   ".cm-align-right": { textAlign: "right" },
   ".cm-justify": { textAlign: "justify" },
   ".cm-footnote": { fontSize: "0.85em", color: "#737373" },
-  ".cm-divider": { border: "none", borderTop: "1px solid #e5e5e5", margin: "0.6em 0" },
-  ".cm-quote": { borderLeft: "3px solid #d4d4d4", paddingLeft: "1em !important", color: "#525252" },
+  ".cm-divider": {
+    border: "none",
+    borderTop: "1px solid #e5e5e5",
+    margin: "0.6em 0",
+  },
+  ".cm-quote": {
+    borderLeft: "3px solid #d4d4d4",
+    paddingLeft: "1em !important",
+    color: "#525252",
+  },
   ".cm-callout": { backgroundColor: "#f0f0f0", padding: "0 0.75em !important" },
   ".cm-cursor": { borderLeftColor: "#262626" },
 });

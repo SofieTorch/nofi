@@ -7,7 +7,8 @@
 //
 // Libraries and collections can be hidden, per workspace (right-click › Hide, or the Library's
 // settings). Hidden means hidden everywhere here: a hidden collection's collections are hidden
-// too, and papers only in hidden collections are left out of the library's papers and search.
+// too, and papers only in hidden collections are left out of the library's papers and search (and
+// of the papers offered to cite, see src/editor/citations.ts).
 
 import { shortAuthors } from "../pdf/annotations";
 import { mdiBookshelf, mdiChevronRight, mdiCogOutline, mdiEyeOffOutline, mdiFileDocumentOutline, mdiFilePdfBox, mdiFolderOpenOutline, mdiFolderOutline } from "@mdi/js";
@@ -15,6 +16,7 @@ import { Icon } from "@mdi/react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as api from "../api";
+import { startDraggingNote, stopDragging } from "../workspace/Panes";
 import { Menu } from "../ui/Menu";
 
 /** The path a Zotero paper's PDF is opened with (a tab's path), from its id. */
@@ -120,7 +122,7 @@ export function Library({ version, searching, onSearching, settingsAt, onSetting
       </p>
     );
 
-  const libraries = shown(state.library.libraries, new Set(hidden));
+  const libraries = shownLibraries(state.library.libraries, new Set(hidden));
   const open = opened ?? (libraries[0] ? [libraries[0].id] : []);
   const rows = {
     highlightedPath,
@@ -211,7 +213,7 @@ type ZLibrary = api.ZoteroLibrary["libraries"][number];
  * The libraries as shown, without what's hidden: hidden libraries; hidden collections, and the
  * collections in them; and papers only in hidden collections (papers in no collection stay).
  */
-function shown(libraries: ZLibrary[], hidden: ReadonlySet<string>): ZLibrary[] {
+export function shownLibraries(libraries: ZLibrary[], hidden: ReadonlySet<string>): ZLibrary[] {
   return libraries
     .filter((library) => !hidden.has(library.id))
     .map((library) => {
@@ -365,6 +367,14 @@ function Paper({ paper, depth, highlightedPath, onOpen }: Pick<Rows, "highlighte
           aria-label={name}
           title={title}
           onClick={(event) => onOpen(paper, event.metaKey || event.ctrlKey)}
+          // (Dragged onto a pane, it opens there, as a file from the explorer does.)
+          draggable
+          onDragStart={(event) => {
+            startDraggingNote(zoteroPath(paper.id));
+            event.dataTransfer?.setData("text/plain", paper.title);
+            if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
+          }}
+          onDragEnd={stopDragging}
           className={`${row} w-full text-left hover:bg-neutral-100`}
           style={{ paddingLeft: indent(depth) }}
         >

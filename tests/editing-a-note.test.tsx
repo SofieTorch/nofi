@@ -159,6 +159,16 @@ describe("Formatting as you type", () => {
     expect(editor).toHaveTextContent("Read more papers slowly.");
   });
 
+  it("shows Typst code, like #lorem(5), in grey monospace: it's code in the note, not its text", async () => {
+    notes["Ideas.typ"] = "Read #lorem(5) and *more*.";
+    await renderOpenWorkspace();
+
+    const editor = await openNote("Ideas.typ");
+
+    expect(within(editor).getByText("#lorem(5)")).toHaveClass("cm-typst-code");
+    expect(within(editor).getByText("more").closest(".cm-typst-code")).toBeNull();
+  });
+
   it("uses Markdown's own syntax for Markdown notes", async () => {
     notes["Todo.md"] = "# Todo\n**Buy** milk.";
     await renderOpenWorkspace();

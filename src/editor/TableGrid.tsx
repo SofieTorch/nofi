@@ -25,6 +25,7 @@ import * as api from "../api";
 import { blockPictures } from "./mathsPictures";
 import { isMac } from "../ui/platform";
 import { editTableAt } from "./tableEditing";
+import { CODE_FONT } from "../ui/codeFont";
 
 /**
  * Asked of a text field inside the note when Edit › Undo or Redo is chosen while it has the focus
@@ -593,7 +594,7 @@ export const tableEditorTheme = EditorView.theme({
   },
   ".cm-table-editor th input": { fontWeight: "600" },
   ".cm-table-editor input:focus": { background: "#f0f7ff" },
-  ".cm-table-editor input[readonly]": { color: "#a3a3a3", fontFamily: "ui-monospace, Menlo, monospace" },
+  ".cm-table-editor input[readonly]": { color: "#a3a3a3", fontFamily: CODE_FONT },
   "input.cm-table-caption": { marginTop: "4px", textAlign: "center", color: "#525252", fontSize: "13px" },
   ".cm-table-picture": { display: "block", maxWidth: "100%", cursor: "pointer" },
 });

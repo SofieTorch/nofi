@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../src/api";
 import App from "../src/App";
+import { tooltipSpace } from "../src/editor/selectionToolbar";
 import { file, folder, setUpFakeBackend } from "./support/fake-backend";
 
 vi.mock("../src/api");
@@ -48,6 +49,16 @@ const text = (view: EditorView) => view.state.doc.toString();
 const selected = (view: EditorView) => view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to);
 
 describe("The format toolbar", () => {
+  it("is kept within the note's pane, a little away from its edges (not past them, which would scroll it sideways)", async () => {
+    const view = await openNote();
+    const pane = view.dom.closest<HTMLElement>(".note-column")!;
+    pane.getBoundingClientRect = () => DOMRect.fromRect({ x: 240, y: 40, width: 400, height: 600 });
+
+    const space = tooltipSpace(view);
+
+    expect([space.left, space.top, space.right, space.bottom]).toEqual([248, 48, 632, Math.min(640, window.innerHeight) - 8]);
+  });
+
   it("shows up when text is selected, with what can be applied to it", async () => {
     const view = await openNote();
 

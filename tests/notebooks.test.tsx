@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../src/api";
 import App from "../src/App";
-import { markdownParts } from "../src/notebook/notebook";
+import { cellParts, markdownParts, readNotebook } from "../src/notebook/notebook";
 import { file, folder, setUpFakeBackend } from "./support/fake-backend";
 
 vi.mock("../src/api");
@@ -297,6 +297,22 @@ describe("A text cell's parts", () => {
     expect(markdownParts("```html\n<div>\n\n</div>\n```")).toEqual([{ kind: "markdown", text: "```html\n<div>\n\n</div>\n```" }]);
   });
 
+  it("a paragraph's lines are shown joined, as Jupyter does (a line break in Markdown is a space)", () => {
+    const source = "Code for processing data\nsamples can get messy.\n\nYou can find them here: [Image\nDatasets](https://pytorch.org/vision/datasets.html).";
+
+    expect(cellParts({ kind: "markdown", source })).toEqual([
+      { kind: "markdown", text: "Code for processing data samples can get messy.\n\nYou can find them here: [Image Datasets](https://pytorch.org/vision/datasets.html)." },
+    ]);
+  });
+
+  it("lists, quotes, tables, code and lines ending in a break keep their lines", () => {
+    const source = "- one\n- two\n  continued\n  - nested\n\n> quote\n> more\n\n| a |\n|---|\n\n```\nx\ny\n```\nA break  \nnext\nline";
+
+    expect(cellParts({ kind: "markdown", source })).toEqual([
+      { kind: "markdown", text: "- one\n- two continued\n  - nested\n\n> quote\n> more\n\n| a |\n|---|\n\n```\nx\ny\n```\nA break  \nnext line" },
+    ]);
+  });
+
   it("a comment is left out", () => {
     expect(markdownParts("<!-- a note -->\n\nText.")).toEqual([{ kind: "markdown", text: "Text." }]);
   });
@@ -486,5 +502,41 @@ describe("Copying a link to a heading", () => {
 
     await vi.waitFor(() => expect(copied).toEqual(["Guides/guide.ipynb#Batching"]));
     expect(await screen.findByRole("status")).toHaveTextContent("Link copied");
+  });
+});
+
+describe("What code printed", () => {
+  const printed = (...outputs: object[]) =>
+    readNotebook(
+      JSON.stringify({ cells: [{ cell_type: "code", execution_count: 1, metadata: {}, source: "load()", outputs }], metadata: {}, nbformat: 4, nbformat_minor: 5 }),
+    ).cells[0];
+  const stream = (text: string, name = "stdout") => ({ output_type: "stream", name, text });
+
+  it("a progress bar redrawn with backspaces shows as it ended, as in Jupyter", () => {
+    const cell = printed(
+      stream("Downloading data from https://example.com/train.gz\n"),
+      stream(" 8192/29515 [==>.......] - ETA: 0s"),
+      stream("\b".repeat(34) + "29515/29515 [==========] - 0s 0us/step\n"),
+    );
+
+    expect(cell.kind === "code" && cell.outputs).toEqual([
+      { kind: "text", text: "Downloading data from https://example.com/train.gz\n29515/29515 [==========] - 0s 0us/step\n" },
+    ]);
+  });
+
+  it("a line redrawn with a carriage return shows its last drawing", () => {
+    const cell = printed(stream("Epoch 1: 10%\rEpoch 1: 50%\rEpoch 1: 100%\nDone\r\n"));
+
+    expect(cell.kind === "code" && cell.outputs).toEqual([{ kind: "text", text: "Epoch 1: 100%\nDone\n" }]);
+  });
+
+  it("what's printed to errors stays apart from the rest", () => {
+    const cell = printed(stream("a\n"), stream("warning\n", "stderr"), stream("b\n"));
+
+    expect(cell.kind === "code" && cell.outputs).toEqual([
+      { kind: "text", text: "a\n" },
+      { kind: "text", text: "warning\n", error: true },
+      { kind: "text", text: "b\n" },
+    ]);
   });
 });

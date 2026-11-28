@@ -2,7 +2,7 @@
 // (see FormatToolbar), plus shortcuts like ⌘B and ⌘I.
 
 import { type EditorState, Prec, StateField } from "@codemirror/state";
-import { EditorView, keymap, showTooltip, type Tooltip } from "@codemirror/view";
+import { EditorView, keymap, showTooltip, type Tooltip, tooltips } from "@codemirror/view";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { findFormatting, type Format } from "./formatting";
@@ -63,6 +63,27 @@ function toolbarFor(state: EditorState, format: Format): Tooltip | null {
   };
 }
 
+/**
+ * Where the editor's tooltips (this toolbar, the suggestions) can be: the part of the note's pane
+ * that's shown, a little away from its edges, so they never stick out past them (and scroll it
+ * sideways). Outside a pane,
+ * the window.
+ */
+export function tooltipSpace(view: EditorView) {
+  const window_ = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  const pane = view.dom.closest(".note-column")?.getBoundingClientRect();
+  if (!pane || !pane.width) return window_;
+  return {
+    left: Math.max(pane.left, window_.left) + MARGIN,
+    top: Math.max(pane.top, window_.top) + MARGIN,
+    right: Math.min(pane.right, window_.right) - MARGIN,
+    bottom: Math.min(pane.bottom, window_.bottom) - MARGIN,
+  };
+}
+
+/** (The space left between a tooltip and the pane's edge, in pixels.) */
+const MARGIN = 8;
+
 export function formatToolbar(format: Format) {
   const toolbar = StateField.define<Tooltip | null>({
     create: (state) => toolbarFor(state, format),
@@ -95,7 +116,7 @@ export function formatToolbar(format: Format) {
     { key: "Mod-[", run: indenting("out", false) },
   );
   // Highest, so ⌘I italicises a selection; without one, it falls through to "show suggestions".
-  return [toolbar, Prec.highest(keymap.of(shortcuts)), theme];
+  return [toolbar, tooltips({ tooltipSpace }), Prec.highest(keymap.of(shortcuts)), theme];
 }
 
 const theme = EditorView.theme({

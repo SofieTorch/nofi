@@ -35,6 +35,12 @@ export function registerColumn(view: EditorView, place: Omit<Place, "format">) {
 const placeOf = (view: EditorView): Place =>
   places.get(view) ?? { format: formats.get(view) ?? "typst", note: view, offset: () => 0 };
 
+/** Where an editor's text is in its note: a column's is in the note's editor (null if not yet). */
+export function placeInNote(view: EditorView): { note: EditorView; offset: number | null } {
+  const place = placeOf(view);
+  return { note: place.note, offset: place.offset() };
+}
+
 /** The blocks of an editor's text; a collapsed heading is one block with what it hides. */
 function blocksOf(view: EditorView) {
   const blocks = findBlocks(view.state.doc.toString(), placeOf(view).format);

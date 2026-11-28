@@ -1,6 +1,8 @@
 import { mdiClose } from "@mdi/js";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import * as api from "../api";
 import type { EditorSettings, ExplorerLayout } from "../api";
+import { SYSTEM_CODE_FONT } from "../ui/codeFont";
 import { IconButton } from "../ui/IconButton";
 
 type Props = {
@@ -18,6 +20,11 @@ type Props = {
  */
 export function SettingsDialog({ settings, onChange, sidebarSide, onSidebarSideChange, onClose }: Props) {
   const card = useRef<HTMLDivElement>(null);
+  const [fonts, setFonts] = useState<string[]>([]);
+
+  useEffect(() => {
+    api.listFonts().then(setFonts, () => {});
+  }, []);
 
   useEffect(() => {
     card.current?.focus();
@@ -52,6 +59,7 @@ export function SettingsDialog({ settings, onChange, sidebarSide, onSidebarSideC
           checked={settings.blockHandles}
           onChange={(blockHandles) => onChange({ ...settings, blockHandles })}
         />
+        <CodeFont fonts={fonts} value={settings.codeFont ?? null} onChange={(codeFont) => onChange({ ...settings, codeFont })} />
         <h3 className="mt-3 mb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase">Boards</h3>
         <Choice
           label="Background"
@@ -110,6 +118,42 @@ function Toggle({
           }`}
         />
       </button>
+    </div>
+  );
+}
+
+/** The font code is written in: the app's own (JetBrains Mono), the system's, or one on the computer. */
+function CodeFont({ fonts, value, onChange }: { fonts: string[]; value: string | null; onChange: (font: string | null) => void }) {
+  const id = useId();
+  const others = fonts.filter((font) => font !== "JetBrains Mono" && font !== "Menlo");
+  return (
+    <div className="flex items-center justify-between gap-4 py-2">
+      <div>
+        <div id={id} className="text-sm text-neutral-800">
+          Code font
+        </div>
+        <div className="text-xs text-neutral-500">For Typst's code, code blocks and inline code.</div>
+      </div>
+      <select
+        aria-labelledby={id}
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value || null)}
+        className="w-40 shrink-0 rounded-md bg-neutral-100 px-2 py-1 text-xs text-neutral-800 outline-none focus:ring-1 focus:ring-neutral-300"
+      >
+        <option value="">JetBrains Mono (default)</option>
+        <option value={SYSTEM_CODE_FONT}>System (SF Mono)</option>
+        <option value="Menlo">Menlo</option>
+        {value && value !== SYSTEM_CODE_FONT && value !== "Menlo" && !others.includes(value) && <option value={value}>{value}</option>}
+        {others.length > 0 && (
+          <optgroup label="On this computer">
+            {others.map((font) => (
+              <option key={font} value={font}>
+                {font}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
     </div>
   );
 }

@@ -203,3 +203,49 @@ describe("Page settings", () => {
     expect(screen.queryByRole("button", { name: "Page settings" })).not.toBeInTheDocument();
   });
 });
+
+describe("The citation style", () => {
+  it("is offered only when the note cites papers (it has a bibliography)", async () => {
+    await openNote();
+
+    const settings = await openSettings();
+
+    await vi.waitFor(() => expect(api.readCitationStyle).toHaveBeenCalledWith(NOTE));
+    expect(within(settings).queryByRole("combobox", { name: "Citation style" })).not.toBeInTheDocument();
+  });
+
+  it("shows the note's style, IEEE (Typst's) by default", async () => {
+    vi.mocked(api.readCitationStyle).mockResolvedValue({ cites: true, style: null, locked: false });
+    await openNote();
+
+    const settings = await openSettings();
+
+    const style = await within(settings).findByRole("combobox", { name: "Citation style" });
+    expect(style).toHaveDisplayValue("IEEE (default)");
+    await vi.waitFor(() => expect(within(style).getByRole("option", { name: "APA" })).toBeInTheDocument());
+  });
+
+  it("choosing one writes it into the note's bibliography", async () => {
+    const changed = `${NOTE}\n#bibliography("/references.bib", style: "apa")`;
+    vi.mocked(api.readCitationStyle).mockResolvedValue({ cites: true, style: null, locked: false });
+    vi.mocked(api.changeCitationStyle).mockResolvedValue(changed);
+    const editor = await openNote();
+    const settings = await openSettings();
+    const style = await within(settings).findByRole("combobox", { name: "Citation style" });
+    await vi.waitFor(() => expect(within(style).getByRole("option", { name: "APA" })).toBeInTheDocument());
+
+    await userEvent.selectOptions(style, "apa");
+
+    expect(api.changeCitationStyle).toHaveBeenCalledWith(NOTE, "apa");
+    await vi.waitFor(() => expect(textIn(editor)).toBe(changed));
+  });
+
+  it("written another way in the note's code, can't be changed here", async () => {
+    vi.mocked(api.readCitationStyle).mockResolvedValue({ cites: true, style: null, locked: true });
+    await openNote();
+
+    const settings = await openSettings();
+
+    await vi.waitFor(() => expect(within(settings).getByRole("combobox", { name: "Citation style" })).toBeDisabled());
+  });
+});

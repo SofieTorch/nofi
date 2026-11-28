@@ -412,6 +412,64 @@ export function zoteroLibrary(): Promise<ZoteroLibrary | null> {
   return invoke("zotero_library");
 }
 
+/**
+ * Cites a Zotero paper (its id) in the workspace: its key, to write as `@key` in a note. The paper
+ * is added to the workspace's references.bib if it isn't there yet.
+ */
+export function citePaper(id: string): Promise<string> {
+  return invoke("cite_paper", { id });
+}
+
+/** Brings the papers in the workspace's references.bib up to date from Zotero (their keys kept). */
+export function updateReferences(): Promise<void> {
+  return invoke("update_references");
+}
+
+/** A citation (or several side by side) and its text as the note's PDF shows it, like "[1]". */
+export type ShownCitation = { from: number; to: number; text: string; papers: CitedPaper[] };
+
+/** A cited paper's details, from references.bib. */
+export type CitedPaper = {
+  key: string;
+  title: string | null;
+  /** Given names first, like "Ana Murray". */
+  authors: string[];
+  year: number | null;
+  /** Its journal, book or conference; or else its publisher. */
+  publishedIn: string | null;
+  /** The Zotero paper (its id), if it was written from Zotero. */
+  zotero: string | null;
+};
+
+/** The note's citations of papers in references.bib, as its PDF shows them (in its style). */
+export function shownCitations(note: string): Promise<ShownCitation[]> {
+  return invoke("shown_citations", { note });
+}
+
+export type CitationStyle = {
+  /** Whether the note has a bibliography (which has the style). */
+  cites: boolean;
+  /** Typst's name for it; `null` is Typst's default, IEEE. */
+  style: string | null;
+  /** Written another way in the note's code: left to it. */
+  locked: boolean;
+};
+
+/** The style of a note's citations, from its `#bibliography(…)`. */
+export function readCitationStyle(note: string): Promise<CitationStyle> {
+  return invoke("read_citation_style", { note });
+}
+
+/** The note with its citations' style changed; `null` goes back to IEEE. */
+export function changeCitationStyle(note: string, style: string | null): Promise<string> {
+  return invoke("change_citation_style", { note, style });
+}
+
+/** The styles offered besides IEEE: [Typst's name, what it's called]. */
+export function citationStyles(): Promise<[string, string][]> {
+  return invoke("citation_styles");
+}
+
 /** A Zotero paper's PDF (the paper's id), as raw bytes. */
 export function readZoteroPdf(id: string): Promise<ArrayBuffer> {
   return invoke("read_zotero_pdf", { id });
@@ -446,6 +504,8 @@ export type EditorSettings = {
   blockHandles: boolean;
   /** What boards are drawn on: plain white (the default), or a grid like Miro's. */
   boardBackground: BoardBackground;
+  /** The font code is written in, in notes; none is the app's own, JetBrains Mono. */
+  codeFont?: string | null;
 };
 export type BoardBackground = "plain" | "grid";
 

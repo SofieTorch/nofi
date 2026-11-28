@@ -156,13 +156,15 @@ body.resizing-column * {
 .notebook-code,
 .notebook-output {
   margin: 0;
-  font: 12.5px/1.55 ui-monospace, Menlo, monospace;
+  font: 12.5px/1.55 var(--code-font, ui-monospace, Menlo, monospace);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 /* (Code doesn't wrap, as in JupyterLab: a long line scrolls sideways in its cell.) */
 .notebook-code { color: #383a42; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
-.notebook-output { color: #404040; max-height: 32rem; overflow-y: auto; }
+/* (Printed output doesn't wrap either: a long line scrolls sideways, keeping tables and progress
+   bars as they were printed.) */
+.notebook-output { color: #404040; max-height: 32rem; overflow: auto; white-space: pre; overflow-wrap: normal; }
 .notebook-code .tok-keyword { color: #a626a4; }
 .notebook-code .tok-string, .notebook-code .tok-string2 { color: #50a14f; }
 .notebook-code .tok-number, .notebook-code .tok-bool, .notebook-code .tok-atom { color: #986801; }

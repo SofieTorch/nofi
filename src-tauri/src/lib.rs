@@ -1,4 +1,6 @@
 pub mod assets;
+pub mod citation_styles;
+pub mod citations;
 pub mod completions;
 pub mod external;
 pub mod files;
@@ -391,6 +393,50 @@ async fn read_zotero_pdf(app: AppHandle, id: String) -> Result<tauri::ipc::Respo
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
     let data = zotero::find_zotero(&home).ok_or("Zotero isn't on this computer.")?;
     Ok(tauri::ipc::Response::new(zotero::read_pdf(&data, &id)?))
+}
+
+/// Cites a Zotero paper (its id) in the workspace: its key (`@key` in a note), the paper added to
+/// the workspace's `references.bib` if it isn't there yet (see citations.rs).
+#[tauri::command]
+async fn cite_paper(app: AppHandle, current: State<'_, CurrentWorkspace>, id: String) -> Result<String, String> {
+    let workspace = current.path()?;
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let data = zotero::find_zotero(&home).ok_or("Zotero isn't on this computer.")?;
+    tauri::async_runtime::spawn_blocking(move || citations::cite(&workspace, &data, &id)).await.map_err(|e| e.to_string())?
+}
+
+/// Brings the papers in the workspace's `references.bib` up to date from Zotero (after it changed).
+#[tauri::command]
+async fn update_references(app: AppHandle, current: State<'_, CurrentWorkspace>) -> Result<(), String> {
+    let workspace = current.path()?;
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    let Some(data) = zotero::find_zotero(&home) else { return Ok(()) };
+    tauri::async_runtime::spawn_blocking(move || citations::update_references(&workspace, &data)).await.map_err(|e| e.to_string())?
+}
+
+/// The note's citations as its PDF shows them (like "[1]"), for the editor to show in their place.
+#[tauri::command]
+async fn shown_citations(current: State<'_, CurrentWorkspace>, note: String) -> Result<Vec<citation_styles::ShownCitation>, String> {
+    let workspace = current.path()?;
+    tauri::async_runtime::spawn_blocking(move || citation_styles::shown_citations(&workspace, &note)).await.map_err(|e| e.to_string())
+}
+
+/// The style of a note's citations (its bibliography's), for the page settings.
+#[tauri::command]
+async fn read_citation_style(note: String) -> citation_styles::CitationStyle {
+    citation_styles::read_citation_style(&note)
+}
+
+/// The note with its citations' style changed; `None` goes back to Typst's default (IEEE).
+#[tauri::command]
+async fn change_citation_style(note: String, style: Option<String>) -> Result<String, String> {
+    citation_styles::change_citation_style(&note, style)
+}
+
+/// The citation styles the page settings offer besides IEEE: (Typst's name, what it's called).
+#[tauri::command]
+fn citation_styles() -> Vec<(&'static str, &'static str)> {
+    citation_styles::CITATION_STYLES.to_vec()
 }
 
 /// A file in the workspace, as raw bytes (for images in the editor and the PDF reader).
@@ -881,6 +927,12 @@ pub fn run() {
             read_workspace_file,
             zotero_library,
             read_zotero_pdf,
+            cite_paper,
+            update_references,
+            shown_citations,
+            read_citation_style,
+            change_citation_style,
+            citation_styles,
             get_editor_settings,
             get_sidebar_sizes,
             show_window_buttons,

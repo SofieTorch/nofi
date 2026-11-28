@@ -15,6 +15,7 @@ import { mdiFormatListNumbered } from "@mdi/js";
 import { Icon } from "@mdi/react";
 import { setCodeOptions } from "./codeOptions";
 import { findFormatting, type Format, type Span } from "./formatting";
+import { CODE_FONT } from "../ui/codeFont";
 
 /** Parsers by language name: null if there's none for that name, a promise while loading. */
 const parsers = new Map<string, Parser | null | Promise<void>>();
@@ -501,7 +502,7 @@ export function codeBlocks(format: Format) {
   return [field, loader(format), arrows, theme];
 }
 
-const mono = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const mono = CODE_FONT;
 
 const theme = EditorView.theme({
   ".cm-line.cm-codeblock": {

@@ -218,6 +218,11 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
     const delimiter = syntax.delimiters.find((d) => text.startsWith(d.text, i));
     if (delimiter) {
       const size = delimiter.text.length;
+      // (Underscores inside a word, as in snake_case or a file name, are just underscores.)
+      if (delimiter.text[0] === "_" && inWord(text[i - 1])) {
+        i += size;
+        continue;
+      }
       const close = findCloser(text, delimiter.text, i + size, Math.min(paragraphEndAt(text, i), end));
       if (close !== -1) {
         spans.push({
@@ -312,6 +317,9 @@ export function codeBlockAt(text: string, from: number, lineEnd: number, end: nu
 }
 
 /** Where `delimiter` closes, skipping escaped characters and code; -1 if it doesn't. */
+/** Whether a character is part of a word (a letter or a digit), as around an underscore in snake_case. */
+const inWord = (char: string | undefined) => !!char && /[\p{L}\p{N}]/u.test(char);
+
 function findCloser(line: string, delimiter: string, from: number, end: number) {
   if (from >= end || line.startsWith(delimiter, from)) return -1; // empty, like "**"
   for (let i = from; i < end; i++) {
@@ -321,6 +329,10 @@ function findCloser(line: string, delimiter: string, from: number, end: number) 
       if (close === -1 || close >= end) return -1;
       i = close;
     } else if (line.startsWith(delimiter, i)) {
+      if (delimiter[0] === "_" && inWord(line[i + delimiter.length])) {
+        i += delimiter.length - 1;
+        continue;
+      }
       // For "*", a "**" means bold in Markdown: not our closer.
       if (delimiter.length === 1 && line[i + 1] === delimiter && line[i - 1] !== delimiter) {
         i++;

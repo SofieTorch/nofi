@@ -76,6 +76,12 @@ export function setUpFakeBackend() {
   vi.mocked(api.saveAsset).mockImplementation(async (name) => `assets/${name}`);
   vi.mocked(api.readWorkspaceFile).mockResolvedValue(new ArrayBuffer(8));
   vi.mocked(api.zoteroLibrary).mockResolvedValue(null);
+  vi.mocked(api.citePaper).mockRejectedValue(new Error("Zotero isn't on this computer."));
+  vi.mocked(api.updateReferences).mockResolvedValue();
+  vi.mocked(api.shownCitations).mockResolvedValue([]);
+  vi.mocked(api.readCitationStyle).mockResolvedValue({ cites: false, style: null, locked: false });
+  vi.mocked(api.changeCitationStyle).mockImplementation(async (note) => note);
+  vi.mocked(api.citationStyles).mockResolvedValue([["apa", "APA"], ["mla", "MLA"]]);
   vi.mocked(api.getHiddenInLibrary).mockResolvedValue([]);
   vi.mocked(api.saveHiddenInLibrary).mockResolvedValue();
   vi.mocked(api.showWindowButtons).mockResolvedValue();

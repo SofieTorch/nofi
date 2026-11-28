@@ -135,3 +135,34 @@ describe("Board background setting", () => {
     expect(api.saveEditorSettings).toHaveBeenCalledWith({ blockHandles: true, boardBackground: "grid" });
   });
 });
+
+describe("Code font setting", () => {
+  const codeFont = () => document.documentElement.style.getPropertyValue("--code-font");
+  const fontChoice = (settings: HTMLElement) => within(settings).getByRole("combobox", { name: "Code font" });
+
+  it("is JetBrains Mono at first, for the code in notes", async () => {
+    const settings = await openSettings();
+
+    expect(fontChoice(settings)).toHaveDisplayValue("JetBrains Mono (default)");
+    await vi.waitFor(() => expect(codeFont()).toMatch(/^"JetBrains Mono/));
+  });
+
+  it("can be another, one on the computer too, and the choice is saved", async () => {
+    vi.mocked(api.listFonts).mockResolvedValue(["Arial", "Fira Code"]);
+    const settings = await openSettings();
+    await vi.waitFor(() => expect(within(fontChoice(settings)).getByRole("option", { name: "Fira Code" })).toBeInTheDocument());
+
+    await userEvent.selectOptions(fontChoice(settings), "Fira Code");
+
+    expect(codeFont()).toMatch(/^"Fira Code", /);
+    expect(api.saveEditorSettings).toHaveBeenCalledWith(expect.objectContaining({ codeFont: "Fira Code" }));
+  });
+
+  it("a choice saved before is used straight away", async () => {
+    vi.mocked(api.getEditorSettings).mockResolvedValue({ blockHandles: true, boardBackground: "plain", codeFont: "Menlo" });
+
+    await openSettings();
+
+    await vi.waitFor(() => expect(codeFont()).toMatch(/^"Menlo", /));
+  });
+});

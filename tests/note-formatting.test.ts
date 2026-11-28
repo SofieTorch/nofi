@@ -8,6 +8,7 @@ import {
   hiddenMarkers,
   type Format,
 } from "../src/editor/formatting";
+import { typstCode } from "../src/editor/typstFormatting";
 
 /** Each formatted piece of the note, e.g. "bold: *more*". */
 function formatted(text: string, format: Format = "typst") {
@@ -87,6 +88,16 @@ describe("Typst notes", () => {
 
     it("so does a function's name", () => {
       expect(formatted("#my_fn and _this_")).toEqual(["italic: _this_"]);
+    });
+
+    it("Typst code is found, to show as code: a function like #lorem(5), and rules like #set and #let", () => {
+      const code = (text: string) => typstCode(text).map((r) => text.slice(r.from, r.to));
+      expect(code("Some #lorem(5) text")).toEqual(["#lorem(5)"]);
+      expect(code("#set text(size: 12pt)\n#let x = 1\nHi")).toEqual(["#set text(size: 12pt)", "#let x = 1"]);
+      // (Text in its [brackets] is the note's text, not code; code in them is code.)
+      expect(code("#figure(caption: [a *b*])[c #lorem(2)]")).toEqual(["#figure(caption: [", "])[", "#lorem(2)", "]"]);
+      // (Style functions are styles, shown as such; code in `backticks` is the note's own.)
+      expect(code("#highlight[x] and #link(\"a.pdf\")[a] and `#lorem(5)`")).toEqual([]);
     });
 
     it("`backticks` show code, and nothing inside them is formatted", () => {
@@ -373,6 +384,11 @@ describe("Markdown notes", () => {
       "italic: *italic*",
       "italic: _also_",
     ]);
+  });
+
+  it("underscores inside words, as in file names, don't make italics", () => {
+    expect(formatted("[Build Model](buildmodel_tutorial.html) || [Autograd](autogradqs_tutorial.html)", "markdown").filter((f) => f.startsWith("italic"))).toEqual([]);
+    expect(formatted("snake_case and other_name_here", "markdown")).toEqual([]);
   });
 
   it("'-', '*', '+' and '1.' at the start of a line make list items", () => {

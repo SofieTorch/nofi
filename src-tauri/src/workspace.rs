@@ -95,11 +95,13 @@ pub struct EditorSettings {
     pub block_handles: bool,
     /// What boards are drawn on.
     pub board_background: BoardBackground,
+    /// The font code is written in, in notes; `None` is the app's own, JetBrains Mono.
+    pub code_font: Option<String>,
 }
 
 impl Default for EditorSettings {
     fn default() -> Self {
-        Self { block_handles: true, board_background: BoardBackground::Plain }
+        Self { block_handles: true, board_background: BoardBackground::Plain, code_font: None }
     }
 }
 

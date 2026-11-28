@@ -4,17 +4,31 @@ import { redo, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api";
-import type { EditorSettings, ExplorerLayout, FileEntry, NoteFormat, Workspace } from "../api";
+import type {
+  EditorSettings,
+  ExplorerLayout,
+  FileEntry,
+  NoteFormat,
+  Workspace,
+} from "../api";
 import { createAutosave } from "../editor/autosave";
 import { forgetNoteHistory, moveNoteHistory } from "../editor/noteHistory";
 import { NotePane } from "../editor/NotePane";
 import { showBlockHandles } from "../editor/blockHandles";
-import { forgetZoteroPapers, type LinkTarget, setLinkCopiedReporter, setNoteLinkOpener, setWorkspaceNotes } from "../editor/noteLinks";
+import { zoteroChanged } from "../editor/citations";
+import {
+  forgetZoteroPapers,
+  type LinkTarget,
+  setLinkCopiedReporter,
+  setNoteLinkOpener,
+  setWorkspaceNotes,
+} from "../editor/noteLinks";
 import { noteFormat } from "../editor/formatting";
 import { setImageProblemReporter } from "../editor/images";
 import { type Command, CommandPalette } from "./CommandPalette";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { SettingsDialog } from "./SettingsDialog";
+import { showCodeFont } from "../ui/codeFont";
 import { FileExplorer, type Section } from "../explorer/FileExplorer";
 import { findPaper, zoteroPath } from "../explorer/Library";
 import { type Moved, pdfsIn, relink, relinkPdfs } from "../explorer/relink";
@@ -25,7 +39,23 @@ import { UNDO_IN_FIELD } from "../editor/TableGrid";
 import { SHOW_SUGGESTIONS } from "../ui/SuggestingInput";
 import { FileHistory } from "./fileHistory";
 import { GraphView } from "./GraphView";
-import { activeFile, activePath, closeGroup, closeTab, emptyLayout, findTab, groups, keepTab, placeTab, tabFor, type Layout, openTab, removePath, renamePath, split } from "./layout";
+import {
+  activeFile,
+  activePath,
+  closeGroup,
+  closeTab,
+  emptyLayout,
+  findTab,
+  groups,
+  keepTab,
+  placeTab,
+  tabFor,
+  type Layout,
+  openTab,
+  removePath,
+  renamePath,
+  split,
+} from "./layout";
 import { Panes } from "./Panes";
 import { PdfView, UNDO_IN_READER } from "./PdfView";
 import { NotebookView } from "../notebook/NotebookView";
@@ -78,15 +108,22 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   const openNote = (path: string, { preview = true, newPane = false } = {}) =>
     setPanes((current) => {
       const tab = { ...tabFor(path), preview };
-      return newPane ? placeTab(current, tab, { group: current.active, side: "right" }) : openTab(current, tab);
+      return newPane
+        ? placeTab(current, tab, { group: current.active, side: "right" })
+        : openTab(current, tab);
     });
   /** A note typed in is kept: its preview tab becomes an ordinary one. */
-  const keepNote = (path: string) => setPanes((current) => keepTab(current, tabFor(path)));
-  const closeNote = (path: string) => setPanes((current) => removePath(current, path));
+  const keepNote = (path: string) =>
+    setPanes((current) => keepTab(current, tabFor(path)));
+  const closeNote = (path: string) =>
+    setPanes((current) => removePath(current, path));
   // A new note's name is ready to type over until it's saved or kept.
   const [renamingPath, setRenamingPath] = useState<string>();
   const [problem, setProblem] = useState<string>();
-  const [editorSettings, setEditorSettings] = useState<EditorSettings>({ blockHandles: true, boardBackground: "plain" });
+  const [editorSettings, setEditorSettings] = useState<EditorSettings>({
+    blockHandles: true,
+    boardBackground: "plain",
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** The palette, when open: what was typed at first ("" for notes, ">" for commands). */
   const [palette, setPalette] = useState<string>();
@@ -94,7 +131,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   const [reveal, setReveal] = useState<api.TextMatch>();
   /** A part of a file to go to, once it's open (from a link; a new object each time). */
   /** Where a note or PDF just opened goes: a part of it, or a match of a text found in it. */
-  const [goTo, setGoTo] = useState<{ path: string; part?: string; find?: FindAt }>();
+  const [goTo, setGoTo] = useState<{
+    path: string;
+    part?: string;
+    find?: FindAt;
+  }>();
   /** The search of the whole workspace (⌘⇧F): whether it's open, and the times it was asked for. */
   const [search, setSearch] = useState({ open: false, focus: 0 });
   /** A hidden sidebar comes out for ⌘⇧F, until a match is opened or the mouse leaves it. */
@@ -106,7 +147,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   /** A file or folder the user asked to delete, waiting for them to confirm (a folder: with how many files are in it). */
   const [deleting, setDeleting] = useState<{ path: string; files?: number }>();
   /** The explorer's open folders (kept for the workspace), and the row clicked last. */
-  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(new Set());
+  const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   const [selected, setSelected] = useState<string | null>(null);
   function changeOpenFolders(change: (open: Set<string>) => void) {
     setOpenFolders((current) => {
@@ -118,7 +161,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   }
   useEffect(() => {
     api.getOpenFolders().then(
-      (open) => setOpenFolders((current) => (current.size ? current : new Set(open))),
+      (open) =>
+        setOpenFolders((current) => (current.size ? current : new Set(open))),
       () => {},
     );
   }, []);
@@ -131,18 +175,24 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     const find = (entries: FileEntry[]): FileEntry | undefined => {
       for (const entry of entries) {
         if (entry.path === path) return entry;
-        const inside = entry.kind === "folder" && path.startsWith(`${entry.path}/`) ? find(entry.children) : undefined;
+        const inside =
+          entry.kind === "folder" && path.startsWith(`${entry.path}/`)
+            ? find(entry.children)
+            : undefined;
         if (inside) return inside;
       }
     };
     return find(filesRef.current)?.kind === "folder";
   };
   /** Where new notes and folders go: the selected folder, or the selected file's, or the top. */
-  const targetFolder = () => (selected === null ? "" : isFolder(selected) ? selected : parentOf(selected));
+  const targetFolder = () =>
+    selected === null ? "" : isFolder(selected) ? selected : parentOf(selected);
   const selectedRef = useRef(targetFolder);
   selectedRef.current = targetFolder;
   /** Notes found to have mistakes (only notes opened in this session are known). */
-  const [withMistakes, setWithMistakes] = useState<ReadonlySet<string>>(new Set());
+  const [withMistakes, setWithMistakes] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   function noteMistakes(path: string, hasMistakes: boolean) {
     setWithMistakes((current) => {
       if (current.has(path) === hasMistakes) return current;
@@ -212,11 +262,18 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     filesRef.current = files ?? [];
     setWorkspaceNotes(files ?? []);
   }, [files]);
-  // (Zotero's papers, for the [[ list, are read again once Zotero changes.)
+  // (Zotero's papers, for the [[ and @ lists, are read again once Zotero changes, and the papers
+  // cited brought up to date.)
   useEffect(() => {
-    const unlisten = api.onZoteroChanged(forgetZoteroPapers);
+    const unlisten = api.onZoteroChanged(() => {
+      forgetZoteroPapers();
+      zoteroChanged();
+    });
     return () => {
-      unlisten.then((stop) => stop(), () => {});
+      unlisten.then(
+        (stop) => stop(),
+        () => {},
+      );
     };
   }, []);
   useEffect(() => {
@@ -267,7 +324,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
         },
       });
     } catch (error) {
-      setProblem(`Couldn't create the ${format === "board" ? "board" : "note"}: ${error}`);
+      setProblem(
+        `Couldn't create the ${format === "board" ? "board" : "note"}: ${error}`,
+      );
     }
   }
 
@@ -308,7 +367,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     };
     const listed = await loadFiles();
     for (const note of notesIn(listed)) {
-      const before = moves.reduce((p, { from, to }) => (p === to || p.startsWith(`${to}/`) ? from + p.slice(to.length) : p), note);
+      const before = moves.reduce(
+        (p, { from, to }) =>
+          p === to || p.startsWith(`${to}/`) ? from + p.slice(to.length) : p,
+        note,
+      );
       if (before !== note) moveNoteHistory(before, note);
     }
     await relink(notesIn(listed), moves);
@@ -318,7 +381,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     setPanes((current) => {
       let next = current;
       for (const group of groups(current)) {
-        for (const tab of group.tabs) if ("path" in tab && after(tab.path) !== tab.path) next = renamePath(next, tab.path, after(tab.path));
+        for (const tab of group.tabs)
+          if ("path" in tab && after(tab.path) !== tab.path)
+            next = renamePath(next, tab.path, after(tab.path));
       }
       return next;
     });
@@ -332,7 +397,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
 
   /** Every PDF that may have links: the workspace's, and Zotero papers with annotations here. */
   async function pdfsWithLinks(listed: FileEntry[]) {
-    const papers = await api.zoteroPapersWithAnnotations().catch(() => [] as string[]);
+    const papers = await api
+      .zoteroPapersWithAnnotations()
+      .catch(() => [] as string[]);
     return [...pdfsIn(listed), ...papers.map((id) => `zotero:${id}`)];
   }
 
@@ -347,18 +414,26 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   async function moveInto(path: string, folder: string, copy: boolean) {
     try {
       await autosave.flush();
-      const newPath = copy ? await api.copyInto(path, folder) : await api.moveInto(path, folder);
+      const newPath = copy
+        ? await api.copyInto(path, folder)
+        : await api.moveInto(path, folder);
       setProblem(undefined);
       if (folder) showFolder(folder);
       if (copy) {
         const listed = await loadFiles();
         await relink(notesIn(listed), [], [{ from: path, to: newPath }]);
-        await relinkPdfs(await pdfsWithLinks(listed), [], [{ from: path, to: newPath }]);
+        await relinkPdfs(
+          await pdfsWithLinks(listed),
+          [],
+          [{ from: path, to: newPath }],
+        );
       } else if (newPath !== path) {
         await followMoves([{ from: path, to: newPath }]);
       }
     } catch (reason) {
-      setProblem(`Couldn't ${copy ? "copy" : "move"} “${fileName(path)}”: ${reason}`);
+      setProblem(
+        `Couldn't ${copy ? "copy" : "move"} “${fileName(path)}”: ${reason}`,
+      );
     }
   }
 
@@ -381,16 +456,22 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       await autosave.flush();
       await api.deleteFolder(path);
       const inside = (p: string) => p === path || p.startsWith(`${path}/`);
-      for (const note of notesIn(filesRef.current).filter(inside)) forgetNoteHistory(note);
+      for (const note of notesIn(filesRef.current).filter(inside))
+        forgetNoteHistory(note);
       setPanes((current) => {
         let next = current;
-        for (const group of groups(current)) for (const tab of group.tabs) if ("path" in tab && inside(tab.path)) next = removePath(next, tab.path);
+        for (const group of groups(current))
+          for (const tab of group.tabs)
+            if ("path" in tab && inside(tab.path))
+              next = removePath(next, tab.path);
         return next;
       });
       changeOpenFolders((open) => {
         for (const folder of [...open]) if (inside(folder)) open.delete(folder);
       });
-      setSelected((current) => (current !== null && inside(current) ? null : current));
+      setSelected((current) =>
+        current !== null && inside(current) ? null : current,
+      );
       setProblem(undefined);
     } catch (reason) {
       setProblem(`Couldn't delete “${fileName(path)}”: ${reason}`);
@@ -411,7 +492,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   /** Makes sure a note exists, creating it if a link points to it but it isn't created yet. */
   async function ensureNote(path: string) {
     const exists = (entries: FileEntry[]): boolean =>
-      entries.some((entry) => entry.path === path || (entry.kind === "folder" && exists(entry.children)));
+      entries.some(
+        (entry) =>
+          entry.path === path ||
+          (entry.kind === "folder" && exists(entry.children)),
+      );
     if (exists(filesRef.current)) return true;
     try {
       await api.createNoteAt(path);
@@ -433,8 +518,15 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       if ("url" in target) return await api.openUrl(target.url);
       const { path } = target;
       const exists = (entries: FileEntry[]): boolean =>
-        entries.some((entry) => entry.path === path || (entry.kind === "folder" && exists(entry.children)));
-      const inApp = noteFormat(path) || /\.(pdf|canvas|ipynb)$/i.test(path) || path.startsWith("zotero:");
+        entries.some(
+          (entry) =>
+            entry.path === path ||
+            (entry.kind === "folder" && exists(entry.children)),
+        );
+      const inApp =
+        noteFormat(path) ||
+        /\.(pdf|canvas|ipynb)$/i.test(path) ||
+        path.startsWith("zotero:");
       if (!inApp) return await api.openFile(path);
       if (path.startsWith("zotero:")) {
         // (A Zotero paper: its PDF opens from Zotero, which says if it can't.)
@@ -451,7 +543,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   }
 
   /** The graph view, as a tab in the active pane (or shown where it's open already). */
-  const openGraph = () => setPanes((current) => openTab(current, { kind: "graph" }));
+  const openGraph = () =>
+    setPanes((current) => openTab(current, { kind: "graph" }));
 
   /** A note chosen in the graph opens beside it, in another pane if there's one, so the graph stays. */
   async function openFromGraph(path: string, graphPane: string) {
@@ -461,7 +554,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     setPanes((current) => {
       if (findTab(current, tab)) return openTab(current, tab);
       const other = groups(current).find((group) => group.id !== graphPane);
-      return other ? openTab(current, tab, other.id) : split(current, graphPane, "right", tab);
+      return other
+        ? openTab(current, tab, other.id)
+        : split(current, graphPane, "right", tab);
     });
   }
 
@@ -469,18 +564,27 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
    * Opens a file beside a pane (what a board's card shows, a PDF's note), so that pane stays in
    * view: in the pane next to it (or a new one at its right), at a part. With ⌘, in a new pane.
    */
-  function openBeside(path: string, part: string | undefined, newPane: boolean, boardPane: string) {
+  function openBeside(
+    path: string,
+    part: string | undefined,
+    newPane: boolean,
+    boardPane: string,
+  ) {
     const tab = { ...tabFor(path), preview: true };
     setPanes((current) => {
-      if (newPane) return placeTab(current, tab, { group: boardPane, side: "right" });
+      if (newPane)
+        return placeTab(current, tab, { group: boardPane, side: "right" });
       if (findTab(current, tab)) return openTab(current, tab);
       const other = groups(current).find((group) => group.id !== boardPane);
-      return other ? openTab(current, tab, other.id) : split(current, boardPane, "right", tab);
+      return other
+        ? openTab(current, tab, other.id)
+        : split(current, boardPane, "right", tab);
     });
     if (part) setGoTo({ path, part });
   }
 
-  const closeActivePane = () => setPanes((current) => closeGroup(current, current.active));
+  const closeActivePane = () =>
+    setPanes((current) => closeGroup(current, current.active));
 
   /**
    * Exports a Typst note (the one shown, unless said) as a PDF, where the user chooses: the Save
@@ -488,8 +592,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
    */
   async function exportPdf(path = openPathRef.current) {
     if (!path) return setProblem("Open a Typst note to export it as a PDF.");
-    if (noteFormat(path) !== "typst") return setProblem("Only Typst notes can be exported as PDFs.");
-    const destination = await api.pickPdfDestination(`${workspace.path}/${path.replace(/\.typ$/i, "")}.pdf`);
+    if (noteFormat(path) !== "typst")
+      return setProblem("Only Typst notes can be exported as PDFs.");
+    const destination = await api.pickPdfDestination(
+      `${workspace.path}/${path.replace(/\.typ$/i, "")}.pdf`,
+    );
     if (!destination) return;
     try {
       await autosave.flush();
@@ -503,14 +610,17 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
 
   /** ⌘W: closes the shown tab; with no tab open anywhere, the window (the app quits). */
   function closeTabOrWindow() {
-    if (groups(panesRef.current).some((group) => group.tabs.length)) closeActiveTab();
+    if (groups(panesRef.current).some((group) => group.tabs.length))
+      closeActiveTab();
     else api.closeWindow().catch(() => {});
   }
 
   function closeActiveTab() {
     setPanes((current) => {
       const group = groups(current).find((g) => g.id === current.active);
-      return group && group.tabs.length ? closeTab(current, group.id, group.active) : current;
+      return group && group.tabs.length
+        ? closeTab(current, group.id, group.active)
+        : current;
     });
   }
 
@@ -539,7 +649,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       focused.dispatchEvent(new Event(SHOW_SUGGESTIONS));
     } else if (focused.closest(".cm-editor")) {
       // From the editor's outer element: its text area can hold a column's editor too.
-      const view = EditorView.findFromDOM(focused.closest<HTMLElement>(".cm-editor")!);
+      const view = EditorView.findFromDOM(
+        focused.closest<HTMLElement>(".cm-editor")!,
+      );
       if (view) startCompletion(view);
     }
   }
@@ -547,8 +659,13 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   /** Undo or redo the latest file action, and say what it was. */
   async function stepFileHistory(kind: "undo" | "redo") {
     try {
-      const action = await (kind === "undo" ? fileHistory.undo() : fileHistory.redo());
-      if (action) setNotice(`${kind === "undo" ? "Undone" : "Redone"}: ${action.description}`);
+      const action = await (kind === "undo"
+        ? fileHistory.undo()
+        : fileHistory.redo());
+      if (action)
+        setNotice(
+          `${kind === "undo" ? "Undone" : "Redone"}: ${action.description}`,
+        );
     } catch (reason) {
       setProblem(`Couldn't ${kind}: ${reason}`);
     }
@@ -561,11 +678,19 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   function undoOrRedo(kind: "undo" | "redo") {
     const focused = document.activeElement;
     // The note's editor: the outermost one (a column has a small editor of its own inside it).
-    let editor = focused instanceof HTMLElement ? focused.closest<HTMLElement>(".cm-editor") : null;
-    while (editor?.parentElement?.closest(".cm-editor")) editor = editor.parentElement.closest<HTMLElement>(".cm-editor");
+    let editor =
+      focused instanceof HTMLElement
+        ? focused.closest<HTMLElement>(".cm-editor")
+        : null;
+    while (editor?.parentElement?.closest(".cm-editor"))
+      editor = editor.parentElement.closest<HTMLElement>(".cm-editor");
     // A field inside the note (like a table's cell) decides itself: its typing, or the note's.
     if (editor && focused instanceof HTMLInputElement) {
-      const asked = new CustomEvent(UNDO_IN_FIELD, { detail: kind, bubbles: true, cancelable: true });
+      const asked = new CustomEvent(UNDO_IN_FIELD, {
+        detail: kind,
+        bubbles: true,
+        cancelable: true,
+      });
       if (focused.dispatchEvent(asked)) document.execCommand?.(kind);
       return;
     }
@@ -574,7 +699,10 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       if (view) (kind === "undo" ? undo : redo)(view);
       return;
     }
-    if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement) {
+    if (
+      focused instanceof HTMLInputElement ||
+      focused instanceof HTMLTextAreaElement
+    ) {
       document.execCommand?.(kind);
       return;
     }
@@ -584,14 +712,26 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   /** A PDF reader with the focus undoes, or redoes, its own changes to its annotations first. */
   function readerTookIt(kind: "undo" | "redo") {
     const focused = document.activeElement;
-    const reader = focused instanceof Element ? focused.closest("[data-pdf-reader]") : null;
-    return !!reader && !reader.dispatchEvent(new CustomEvent(UNDO_IN_READER, { detail: kind, cancelable: true }));
+    const reader =
+      focused instanceof Element ? focused.closest("[data-pdf-reader]") : null;
+    return (
+      !!reader &&
+      !reader.dispatchEvent(
+        new CustomEvent(UNDO_IN_READER, { detail: kind, cancelable: true }),
+      )
+    );
   }
 
   // ⌘⇧F (Ctrl+Shift+F elsewhere): search the whole workspace, in the sidebar.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "f") return;
+      if (
+        !(event.metaKey || event.ctrlKey) ||
+        !event.shiftKey ||
+        event.altKey ||
+        event.key.toLowerCase() !== "f"
+      )
+        return;
       event.preventDefault();
       openSearch();
     }
@@ -609,7 +749,10 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       const isRedo = (key === "z" && event.shiftKey) || (!isMac && key === "y");
       if (key !== "z" && !isRedo) return;
       const target = event.target;
-      if (target instanceof Element && target.closest("input, textarea, [contenteditable='true']")) {
+      if (
+        target instanceof Element &&
+        target.closest("input, textarea, [contenteditable='true']")
+      ) {
         return;
       }
       event.preventDefault();
@@ -626,7 +769,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   }
 
   useEffect(() => {
-    api.getExplorerLayout().then(showLayout, () => showLayout({ side: "left", mode: "pinned" }));
+    api
+      .getExplorerLayout()
+      .then(showLayout, () => showLayout({ side: "left", mode: "pinned" }));
   }, []);
 
   function changeLayout(change: (current: ExplorerLayout) => ExplorerLayout) {
@@ -639,15 +784,22 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   function applyEditorSettings(settings: EditorSettings) {
     setEditorSettings(settings);
     showBlockHandles(settings.blockHandles);
+    showCodeFont(settings.codeFont);
   }
 
   useEffect(() => {
-    api.getEditorSettings().then(applyEditorSettings, () => applyEditorSettings({ blockHandles: true, boardBackground: "plain" }));
+    api
+      .getEditorSettings()
+      .then(applyEditorSettings, () =>
+        applyEditorSettings({ blockHandles: true, boardBackground: "plain" }),
+      );
   }, []);
 
   function changeEditorSettings(settings: EditorSettings) {
     applyEditorSettings(settings);
-    api.saveEditorSettings(settings).catch((reason) => setProblem(`Couldn't save the settings: ${reason}`));
+    api
+      .saveEditorSettings(settings)
+      .catch((reason) => setProblem(`Couldn't save the settings: ${reason}`));
   }
 
   useEffect(() => {
@@ -671,22 +823,32 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   const toggleSection = (section: Section) =>
     changeLayout((l) => {
       const collapsed = l.collapsed ?? { files: false, library: false };
-      return { ...l, collapsed: { ...collapsed, [section]: !collapsed[section] } };
+      return {
+        ...l,
+        collapsed: { ...collapsed, [section]: !collapsed[section] },
+      };
     });
 
   /** Zotero papers' titles, by the path their PDFs are open with (for their tabs). */
-  const [paperTitles, setPaperTitles] = useState<ReadonlyMap<string, string>>(new Map());
+  const [paperTitles, setPaperTitles] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
   // Zotero papers opened some other way (from a link, or open last time) are named by their titles too.
   const papersOpen = groups(panes)
-    .flatMap((group) => group.tabs.flatMap((tab) => ("path" in tab ? [tab.path] : [])))
+    .flatMap((group) =>
+      group.tabs.flatMap((tab) => ("path" in tab ? [tab.path] : [])),
+    )
     .filter((path) => path.startsWith("zotero:"));
-  const untitled = papersOpen.filter((path) => !paperTitles.has(path)).join("\n");
+  const untitled = papersOpen
+    .filter((path) => !paperTitles.has(path))
+    .join("\n");
   useEffect(() => {
     if (!untitled) return;
     let current = true;
     for (const path of untitled.split("\n")) {
       findPaper(path.slice("zotero:".length)).then((paper) => {
-        if (current && paper) setPaperTitles((titles) => new Map(titles).set(path, paper.title));
+        if (current && paper)
+          setPaperTitles((titles) => new Map(titles).set(path, paper.title));
       });
     }
     return () => {
@@ -701,7 +863,10 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   }
 
   const togglePinned = () =>
-    changeLayout((l) => ({ ...l, mode: l.mode === "pinned" ? "auto-hide" : "pinned" }));
+    changeLayout((l) => ({
+      ...l,
+      mode: l.mode === "pinned" ? "auto-hide" : "pinned",
+    }));
   const moveToOtherSide = () =>
     changeLayout((l) => ({ ...l, side: l.side === "left" ? "right" : "left" }));
 
@@ -742,7 +907,10 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     renaming: renamingPath
       ? {
           path: renamingPath,
-          onRename: (newName: string) => (isFolder(renamingPath) ? renameFolder(renamingPath, newName) : renameNote(renamingPath, newName)),
+          onRename: (newName: string) =>
+            isFolder(renamingPath)
+              ? renameFolder(renamingPath, newName)
+              : renameNote(renamingPath, newName),
           onCancel: () => setRenamingPath(undefined),
         }
       : undefined,
@@ -770,12 +938,25 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
         setSearch((current) => ({ ...current, open: false }));
         setSearchShown(false);
       },
-      onOpenMatch: (path: string, query: string, match: Match, newPane: boolean) => {
+      onOpenMatch: (
+        path: string,
+        query: string,
+        match: Match,
+        newPane: boolean,
+      ) => {
         setSearchShown(false);
         openNote(path, { newPane });
         // (A notebook's match: its cell.)
-        if (match.cell !== undefined) return setGoTo({ path, part: `cell=${match.cell}` });
-        setGoTo({ path, find: { query, nth: match.nth, ...(match.page === undefined ? {} : { page: match.page }) } });
+        if (match.cell !== undefined)
+          return setGoTo({ path, part: `cell=${match.cell}` });
+        setGoTo({
+          path,
+          find: {
+            query,
+            nth: match.nth,
+            ...(match.page === undefined ? {} : { page: match.page }),
+          },
+        });
       },
     },
   };
@@ -785,18 +966,33 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     { label: "Settings: Open Settings", run: () => setSettingsOpen(true) },
     {
       label: `Settings: Turn ${editorSettings.blockHandles ? "Off" : "On"} Block Handles`,
-      run: () => changeEditorSettings({ ...editorSettings, blockHandles: !editorSettings.blockHandles }),
+      run: () =>
+        changeEditorSettings({
+          ...editorSettings,
+          blockHandles: !editorSettings.blockHandles,
+        }),
     },
     { label: "File: New Note", run: () => newNote() },
     { label: "Search: Find in Workspace", run: openSearch },
     { label: "File: New Board", run: () => newNote("board") },
     { label: "File: New Markdown Note", run: () => newNote("markdown") },
     { label: "File: Export as PDF…", run: () => exportPdf() },
-    { label: `View: ${showPages ? "Hide" : "Show"} Preview`, run: toggleShowPages },
+    {
+      label: `View: ${showPages ? "Hide" : "Show"} Preview`,
+      run: toggleShowPages,
+    },
     ...(noteFormat(activePath(panes) ?? "") === "typst"
-      ? [{ label: `View: ${codeNotes.has(activePath(panes)!) ? "Show Formatted" : "Show Code"}`, run: () => toggleCode() }]
+      ? [
+          {
+            label: `View: ${codeNotes.has(activePath(panes)!) ? "Show Formatted" : "Show Code"}`,
+            run: () => toggleCode(),
+          },
+        ]
       : []),
-    { label: `View: ${layout.mode === "pinned" ? "Unpin" : "Pin"} File Explorer`, run: togglePinned },
+    {
+      label: `View: ${layout.mode === "pinned" ? "Unpin" : "Pin"} File Explorer`,
+      run: togglePinned,
+    },
     { label: "View: Move File Explorer to Other Side", run: moveToOtherSide },
     { label: "View: Open Graph View", run: openGraph },
     { label: "View: Close Tab", run: closeActiveTab },
@@ -823,7 +1019,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
           >
             {/* Always mounted so it can animate out and keeps its open folders.
                 Stays out while a new note is being named, so the name field doesn't vanish. */}
-            <FileExplorer {...explorerProps} floating visible={hovering || !!renamingPath || searchShown} />
+            <FileExplorer
+              {...explorerProps}
+              floating
+              visible={hovering || !!renamingPath || searchShown}
+            />
           </div>
         )}
         <main className="relative min-w-0 flex-1 overflow-hidden">
@@ -835,15 +1035,33 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
             tabMenu={(tab) =>
               tab.kind === "note" && noteFormat(tab.path) === "typst"
                 ? [
-                    { label: showPages ? "Hide Preview" : "Show Preview", icon: mdiFileDocumentMultipleOutline, run: toggleShowPages },
-                    { label: codeNotes.has(tab.path) ? "Show Formatted" : "Show Code", icon: mdiCodeTags, run: () => toggleCode(tab.path) },
+                    {
+                      label: showPages ? "Hide Preview" : "Show Preview",
+                      icon: mdiFileDocumentMultipleOutline,
+                      run: toggleShowPages,
+                    },
+                    {
+                      label: codeNotes.has(tab.path)
+                        ? "Show Formatted"
+                        : "Show Code",
+                      icon: mdiCodeTags,
+                      run: () => toggleCode(tab.path),
+                    },
                   ]
                 : []
             }
             label={(tab) =>
-              tab.kind === "graph" ? "Graph" : tab.kind === "pdf" ? (paperTitles.get(tab.path) ?? fileName(tab.path)) : nameOf(tab.path)
+              tab.kind === "graph"
+                ? "Graph"
+                : tab.kind === "pdf"
+                  ? (paperTitles.get(tab.path) ?? fileName(tab.path))
+                  : nameOf(tab.path)
             }
-            title={(tab) => (tab.kind === "graph" ? "Graph" : (paperTitles.get(tab.path) ?? tab.path))}
+            title={(tab) =>
+              tab.kind === "graph"
+                ? "Graph"
+                : (paperTitles.get(tab.path) ?? tab.path)
+            }
             content={(tab, group) =>
               tab.kind === "board" ? (
                 <BoardView
@@ -853,7 +1071,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                   version={saves}
                   background={editorSettings.boardBackground}
                   onEdited={keepNote}
-                  onOpen={(path, part, newPane) => openBeside(path, part, newPane, group.id)}
+                  onOpen={(path, part, newPane) =>
+                    openBeside(path, part, newPane, group.id)
+                  }
                 />
               ) : tab.kind === "pdf" ? (
                 <PdfView
@@ -861,10 +1081,17 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                   path={tab.path}
                   goTo={goTo?.path === tab.path ? goTo : undefined}
                   version={saves}
-                  onOpenNote={(note, part) => openBeside(note, part, false, group.id)}
+                  onOpenNote={(note, part) =>
+                    openBeside(note, part, false, group.id)
+                  }
                 />
               ) : tab.kind === "notebook" ? (
-                <NotebookView key={tab.path} path={tab.path} goTo={goTo?.path === tab.path ? goTo : undefined} version={saves} />
+                <NotebookView
+                  key={tab.path}
+                  path={tab.path}
+                  goTo={goTo?.path === tab.path ? goTo : undefined}
+                  version={saves}
+                />
               ) : tab.kind === "graph" ? (
                 <GraphView
                   files={files ?? []}
@@ -884,14 +1111,17 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                   reveal={reveal?.path === tab.path ? reveal : undefined}
                   goTo={goTo?.path === tab.path ? goTo : undefined}
                   onEdited={keepNote}
-                  onMissingPart={(path, part) => setProblem(`Couldn't find “${part}” in ${fileName(path)}.`)}
+                  onMissingPart={(path, part) =>
+                    setProblem(`Couldn't find “${part}” in ${fileName(path)}.`)
+                  }
                   onMistakes={noteMistakes}
                 />
               )
             }
             empty={
               <p className="flex h-full items-center justify-center px-6 text-center text-sm text-neutral-400">
-                Open a note from the explorer, or create one with {isMac ? "⌘N" : "Ctrl+N"}.
+                Open a note from the explorer, or create one with{" "}
+                {isMac ? "⌘N" : "Ctrl+N"}.
               </p>
             }
           />
@@ -931,7 +1161,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
         <ConfirmDelete
           name={fileName(deleting.path)}
           files={deleting.files}
-          onDelete={() => (deleting.files === undefined ? deleteFile(deleting.path) : deleteFolder(deleting.path))}
+          onDelete={() =>
+            deleting.files === undefined
+              ? deleteFile(deleting.path)
+              : deleteFolder(deleting.path)
+          }
           onCancel={() => setDeleting(undefined)}
         />
       )}
@@ -948,9 +1182,16 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   );
 }
 
-const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+const parentOf = (path: string) =>
+  path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 
 /** Every note in the workspace's files. */
 function notesIn(entries: FileEntry[]): string[] {
-  return entries.flatMap((entry) => (entry.kind === "folder" ? notesIn(entry.children) : noteFormat(entry.path) ? [entry.path] : []));
+  return entries.flatMap((entry) =>
+    entry.kind === "folder"
+      ? notesIn(entry.children)
+      : noteFormat(entry.path)
+        ? [entry.path]
+        : [],
+  );
 }

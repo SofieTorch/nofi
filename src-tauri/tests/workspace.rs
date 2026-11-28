@@ -322,6 +322,17 @@ mod editor_settings {
     }
 
     #[test]
+    fn code_is_in_the_apps_own_font_by_default_and_a_choice_is_remembered() {
+        let dir = TempDir::new().unwrap();
+        assert_eq!(editor_settings(&settings_in(&dir)).code_font, None);
+
+        let chosen = EditorSettings { code_font: Some("Menlo".into()), ..Default::default() };
+        save_editor_settings(&settings_in(&dir), &chosen).unwrap();
+
+        assert_eq!(editor_settings(&settings_in(&dir)).code_font.as_deref(), Some("Menlo"));
+    }
+
+    #[test]
     fn settings_saved_before_boards_existed_still_load() {
         let dir = TempDir::new().unwrap();
         save_editor_settings(&settings_in(&dir), &EditorSettings { block_handles: false, ..Default::default() }).unwrap();

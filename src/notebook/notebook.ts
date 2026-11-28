@@ -27,7 +27,7 @@ type Raw = Record<string, unknown>;
 function outputOf(raw: Raw): Output | null {
   switch (raw.output_type) {
     case "stream":
-      return { kind: "text", text: withoutColours(joined(raw.text)), ...(raw.name === "stderr" && { error: true }) };
+      return { kind: "text", text: asPrinted(withoutColours(joined(raw.text))), ...(raw.name === "stderr" && { error: true }) };
     case "error":
       return { kind: "text", text: withoutColours(joined((raw.traceback as unknown[] | undefined)?.join("\n")) || `${raw.ename}: ${raw.evalue}`), error: true };
     case "execute_result":
@@ -49,6 +49,43 @@ function outputOf(raw: Raw): Output | null {
   }
 }
 
+/**
+ * What was printed in a row (to the same place: the output, or errors) as one, as Jupyter shows it:
+ * a progress bar is printed in many pieces, each redrawing the last.
+ */
+function mergedStreams(outputs: Raw[]): Raw[] {
+  const merged: Raw[] = [];
+  for (const output of outputs) {
+    const last = merged[merged.length - 1];
+    if (output.output_type === "stream" && last?.output_type === "stream" && last.name === output.name) {
+      merged[merged.length - 1] = { ...last, text: joined(last.text) + joined(output.text) };
+    } else merged.push(output);
+  }
+  return merged;
+}
+
+/**
+ * Printed text as a terminal (and Jupyter) shows it: a carriage return starts its line again, and
+ * a backspace takes back the character before it, as progress bars redraw themselves.
+ */
+function asPrinted(text: string) {
+  if (!/[\r\b]/.test(text)) return text;
+  const lines: string[] = [];
+  let line = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === "\n") {
+      lines.push(line);
+      line = "";
+    } else if (char === "\r") {
+      if (text[i + 1] !== "\n") line = "";
+    } else if (char === "\b") line = line.slice(0, -1);
+    else line += char;
+  }
+  lines.push(line);
+  return lines.join("\n");
+}
+
 /** Reads a notebook's file; throws if it isn't one. */
 export function readNotebook(text: string): Notebook {
   const raw = JSON.parse(text) as Raw;
@@ -59,7 +96,7 @@ export function readNotebook(text: string): Notebook {
     const source = joined(cell.source);
     if (cell.cell_type === "markdown") return { kind: "markdown", source: withAttachments(source, cell.attachments as Raw | undefined) };
     if (cell.cell_type === "code") {
-      const outputs = ((cell.outputs as Raw[] | undefined) ?? []).map(outputOf).filter((o): o is Output => o !== null);
+      const outputs = mergedStreams((cell.outputs as Raw[] | undefined) ?? []).map(outputOf).filter((o): o is Output => o !== null);
       return { kind: "code", source, run: typeof cell.execution_count === "number" ? cell.execution_count : null, outputs };
     }
     return { kind: "raw", source };
@@ -179,7 +216,7 @@ export function cellParts(cell: Cell): Part[] {
     }
     let text: string[] = [];
     const flush = () => {
-      const shown = text.join("\n").trim();
+      const shown = joinedLines(text).join("\n").trim();
       if (shown) parts.push({ kind: "markdown", text: shown });
       text = [];
     };
@@ -203,6 +240,37 @@ export function cellParts(cell: Cell): Part[] {
     flush();
   }
   return parts;
+}
+
+/**
+ * A paragraph's lines joined, as Jupyter shows them: in Markdown a line break is a space (so a
+ * link written over two lines is still a link). Lists, quotes, tables, code, and lines ending in a
+ * break (two spaces, or a backslash) keep their lines.
+ */
+function joinedLines(lines: string[]): string[] {
+  const joined: string[] = [];
+  /** Whether the last line can be continued by the next. */
+  let open = false;
+  let fence: string | null = null;
+  for (const line of lines) {
+    const fenced = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence || fenced) {
+      if (!fence) fence = fenced![1];
+      else if (fenced && fenced[1][0] === fence[0] && fenced[1].length >= fence.length) fence = null;
+      joined.push(line);
+      open = false;
+      continue;
+    }
+    const block = /^\s*([-*+]\s|\d+[.)]\s|>|#|\|)|^ {0,3}([-*_=]\s*){3,}$|^ {0,3}(=+|-+)\s*$/.test(line);
+    if (open && line.trim() && !block) {
+      joined[joined.length - 1] = `${joined[joined.length - 1].trimEnd()} ${line.trim()}`;
+    } else {
+      joined.push(line);
+    }
+    const last = joined[joined.length - 1];
+    open = !!last.trim() && !/( {2}|\\)$/.test(last) && !/^\s*(>|#|\|)/.test(last);
+  }
+  return joined;
 }
 
 /** A part's key: its cell (from 1) and where it is in it. */

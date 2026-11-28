@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { Format } from "./formatting";
 import { findPropertiesBlock } from "./properties";
 import { PropertiesTable } from "./PropertiesTable";
+import { CODE_FONT } from "../ui/codeFont";
 
 const roots = new WeakMap<HTMLElement, Root>();
 
@@ -151,7 +152,7 @@ const theme = EditorView.theme({
     { opacity: "1" },
   ".cm-property-remove:hover": { background: "#f5f5f5", color: "#525252" },
   ".cm-property-raw": {
-    fontFamily: "ui-monospace, Menlo, monospace",
+    fontFamily: CODE_FONT,
     fontSize: "12px",
     color: "#737373",
     whiteSpace: "pre-wrap",

@@ -204,6 +204,23 @@ describe("The Library", () => {
     await vi.waitFor(() => expect(api.readZoteroPdf).toHaveBeenCalledWith("GPT30001"));
   });
 
+  it("dragging a paper onto an open note opens it there: at the note's edge, in a pane of its own", async () => {
+    await renderOpenWorkspace();
+    await userEvent.click(await screen.findByRole("button", { name: "Ideas.typ" }));
+    await screen.findByRole("textbox", { name: "Ideas.typ" });
+    const content = screen.getByRole("tabpanel");
+    vi.spyOn(content, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 1000, height: 600 } as DOMRect);
+
+    fireEvent.dragStart(await library().findByRole("button", { name: /^Language Models are Few-Shot Learners/ }));
+    fireEvent.dragOver(content, { clientX: 950, clientY: 300 });
+    fireEvent.drop(content, { clientX: 950, clientY: 300 });
+
+    const panes = await screen.findAllByRole("region", { name: "Pane" });
+    expect(panes).toHaveLength(2);
+    expect(within(panes[1]).getByRole("tab", { name: "Language Models are Few-Shot Learners" })).toBeInTheDocument();
+    await vi.waitFor(() => expect(api.readZoteroPdf).toHaveBeenCalledWith("GPT30001"));
+  });
+
   it("a group's paper opens too", async () => {
     await renderOpenWorkspace();
     await userEvent.click(await library().findByRole("button", { name: "Uni projects" }));

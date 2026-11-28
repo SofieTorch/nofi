@@ -6,6 +6,7 @@ import { bracketMatching, indentUnit } from "@codemirror/language";
 import { type Range as Ranged } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, highlightActiveLine, highlightActiveLineGutter, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { parseTypst, type SyntaxNode, typstParserLoaded } from "./typstSyntax";
+import { CODE_FONT } from "../ui/codeFont";
 
 /** How each kind of Typst syntax (Typst's names for them) is highlighted. */
 const LOOKS: Record<string, string> = {
@@ -68,7 +69,7 @@ const highlighter = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
-const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const MONO = CODE_FONT;
 
 const theme = EditorView.theme({
   "&": { fontSize: "13px", color: "#262626" },

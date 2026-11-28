@@ -7,6 +7,7 @@ import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemir
 import { blockPictures } from "./mathsPictures";
 import { editingTable, editTableAt } from "./tableEditing";
 import { TableGridWidget, tableEditorTheme } from "./TableGrid";
+import { CODE_FONT } from "../ui/codeFont";
 
 export type DrawnBlock = { from: number; to: number; kind: "table" | "figure" | "grid" | "line" };
 
@@ -171,7 +172,7 @@ const theme = EditorView.theme({
   ".cm-drawn-block-waiting": {
     whiteSpace: "pre-wrap",
     color: "#a3a3a3",
-    fontFamily: "ui-monospace, Menlo, monospace",
+    fontFamily: CODE_FONT,
     fontSize: "0.85em",
   },
 });
