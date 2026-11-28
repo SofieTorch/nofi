@@ -72,6 +72,7 @@ export function registerNoteEditor(path: string, view: EditorView) {
 export const workspaceNotes = () => workspaceFiles.filter((path) => noteFormat(path));
 /** The workspace's PDFs (paths). */
 export const workspacePdfs = () => workspaceFiles.filter((path) => /\.pdf$/i.test(path));
+export const workspaceImages = () => workspaceFiles.filter((path) => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path));
 
 /** Whether a note is open in an editor. */
 export const isOpenInEditor = (path: string) => openEditors.has(path);

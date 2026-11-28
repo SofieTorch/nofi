@@ -50,6 +50,7 @@ import {
   keepTab,
   placeTab,
   tabFor,
+  isImageFile,
   type Layout,
   openTab,
   removePath,
@@ -59,6 +60,7 @@ import {
 import { Panes } from "./Panes";
 import { PdfView, UNDO_IN_READER } from "./PdfView";
 import { NotebookView } from "../notebook/NotebookView";
+import { ImageView } from "./ImageView";
 import { BoardView } from "../board/BoardView";
 
 const SAVE_PROBLEM = "Couldn't save the note:";
@@ -526,6 +528,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       const inApp =
         noteFormat(path) ||
         /\.(pdf|canvas|ipynb)$/i.test(path) ||
+        isImageFile(path) ||
         path.startsWith("zotero:");
       if (!inApp) return await api.openFile(path);
       if (path.startsWith("zotero:")) {
@@ -1055,6 +1058,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                 ? "Graph"
                 : tab.kind === "pdf"
                   ? (paperTitles.get(tab.path) ?? fileName(tab.path))
+                  : tab.kind === "image"
+                  ? fileName(tab.path)
                   : nameOf(tab.path)
             }
             title={(tab) =>
@@ -1085,6 +1090,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                     openBeside(note, part, false, group.id)
                   }
                 />
+              ) : tab.kind === "image" ? (
+                <ImageView key={tab.path} path={tab.path} version={saves} />
               ) : tab.kind === "notebook" ? (
                 <NotebookView
                   key={tab.path}

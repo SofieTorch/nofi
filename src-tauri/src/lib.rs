@@ -341,6 +341,14 @@ fn save_asset(current: State<CurrentWorkspace>, request: tauri::ipc::Request) ->
     assets::save_asset(&workspace, &percent_decode(name), bytes)
 }
 
+/// An image chosen on the computer (a full path), for a note: its path in the workspace, copied
+/// into `assets` if it's from elsewhere.
+#[tauri::command]
+fn import_asset(current: State<CurrentWorkspace>, path: String) -> Result<String, NoteError> {
+    let workspace = current.path().map_err(NoteError::Io)?;
+    assets::import_asset(&workspace, std::path::Path::new(&path))
+}
+
 /// Header values are plain ASCII: names are sent percent-encoded.
 fn percent_decode(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -930,6 +938,7 @@ pub fn run() {
             cite_paper,
             update_references,
             shown_citations,
+            import_asset,
             read_citation_style,
             change_citation_style,
             citation_styles,

@@ -74,6 +74,8 @@ export function setUpFakeBackend() {
   vi.mocked(api.openUrl).mockResolvedValue();
   vi.mocked(api.openFile).mockResolvedValue();
   vi.mocked(api.saveAsset).mockImplementation(async (name) => `assets/${name}`);
+  vi.mocked(api.pickImage).mockResolvedValue(null);
+  vi.mocked(api.importAsset).mockImplementation(async (path) => `assets/${path.split("/").pop()}`);
   vi.mocked(api.readWorkspaceFile).mockResolvedValue(new ArrayBuffer(8));
   vi.mocked(api.zoteroLibrary).mockResolvedValue(null);
   vi.mocked(api.citePaper).mockRejectedValue(new Error("Zotero isn't on this computer."));

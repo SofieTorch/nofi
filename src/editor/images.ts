@@ -57,7 +57,7 @@ function imageCode(image: LineImage, format: Format, width: number | null) {
 
 // Pictures read once per file while the app runs.
 const pictures = new Map<string, Promise<string>>();
-function pictureUrl(path: string) {
+export function pictureUrl(path: string) {
   if (!pictures.has(path)) {
     const type = IMAGE_TYPES[path.split(".").pop()?.toLowerCase() ?? ""] ?? "application/octet-stream";
     const loading = api.readWorkspaceFile(path).then((bytes) => URL.createObjectURL(new Blob([bytes], { type })));

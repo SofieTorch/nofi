@@ -141,3 +141,38 @@ mod typst_and_images {
         assert_eq!(check_note_at(&format!("#image(\"{sneaky}\")"), workspace.path(), "Paper.typ").len(), 1);
     }
 }
+
+#[test]
+fn an_image_chosen_from_elsewhere_is_copied_into_the_assets_folder() {
+    let workspace = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let photo = elsewhere.path().join("photo.png");
+    fs::write(&photo, b"png bytes").unwrap();
+
+    let path = import_asset(workspace.path(), &photo).unwrap();
+
+    assert_eq!(path, "assets/photo.png");
+    assert_eq!(fs::read(workspace.path().join("assets/photo.png")).unwrap(), b"png bytes");
+    assert!(photo.exists(), "the original stays where it was");
+}
+
+#[test]
+fn an_image_chosen_in_the_workspace_is_used_where_it_is() {
+    let workspace = TempDir::new().unwrap();
+    fs::create_dir(workspace.path().join("figures")).unwrap();
+    let chart = workspace.path().join("figures/chart.svg");
+    fs::write(&chart, b"<svg/>").unwrap();
+
+    assert_eq!(import_asset(workspace.path(), &chart).unwrap(), "figures/chart.svg");
+    assert!(!workspace.path().join("assets").exists());
+}
+
+#[test]
+fn a_file_chosen_that_isnt_an_image_is_refused() {
+    let workspace = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    let notes = elsewhere.path().join("notes.txt");
+    fs::write(&notes, b"text").unwrap();
+
+    assert!(import_asset(workspace.path(), &notes).is_err());
+}

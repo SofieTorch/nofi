@@ -66,7 +66,8 @@ describe("The / menu", () => {
 
     await userEvent.keyboard("/");
 
-    expect(await offered()).toEqual(["Heading 1", "Bold", "Display equation", "Table"]);
+    // (Image, last in Insert, is the app's own: see tests/image-suggestions.test.tsx.)
+    expect(await offered()).toEqual(["Heading 1", "Bold", "Display equation", "Table", "Image"]);
     expect(api.slashCommands).toHaveBeenCalledWith("typst");
   });
 
@@ -159,7 +160,7 @@ describe("The / menu", () => {
     const view = await openNote("Todo.md");
 
     await userEvent.keyboard("/");
-    expect(await offered()).toEqual(["To-do list"]);
+    expect(await offered()).toEqual(["To-do list", "Image"]);
     await menuReady();
     await userEvent.keyboard("{Enter}");
 

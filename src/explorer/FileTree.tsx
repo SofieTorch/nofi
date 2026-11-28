@@ -16,6 +16,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FileEntry } from "../api";
 import { noteFormat } from "../editor/formatting";
 import { startDraggingNote, stopDragging } from "../workspace/Panes";
+import { isImageFile } from "../workspace/layout";
 
 /** A note (or folder) whose name is being typed, e.g. right after it was created. */
 export type Renaming = {
@@ -144,8 +145,8 @@ export function FileTree(props: Props) {
   );
 }
 
-/** Files the app opens itself: notes, PDFs, boards and Jupyter notebooks. */
-export const opens = (path: string) => !!noteFormat(path) || /\.(pdf|canvas|ipynb)$/i.test(path);
+/** Files the app opens itself: notes, PDFs, boards, Jupyter notebooks and images. */
+export const opens = (path: string) => !!noteFormat(path) || /\.(pdf|canvas|ipynb)$/i.test(path) || isImageFile(path);
 
 /** The space where a folder has its chevron, then the file's icon. */
 function FileLabel({ name }: { name: string }) {

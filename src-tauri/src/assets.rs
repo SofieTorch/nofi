@@ -35,6 +35,26 @@ pub fn save_asset(workspace: &Path, name: &str, bytes: &[u8]) -> Result<String, 
     unreachable!("there is always a free number")
 }
 
+/// An image chosen on the computer, for a note: its path in the workspace. One already in the
+/// workspace is used where it is; one from elsewhere is copied into the `assets` folder (as a
+/// pasted image is), the original left where it was.
+pub fn import_asset(workspace: &Path, source: &Path) -> Result<String, NoteError> {
+    let in_workspace = match (source.canonicalize(), workspace.canonicalize()) {
+        (Ok(file), Ok(root)) => file.strip_prefix(&root).ok().map(|p| p.to_path_buf()),
+        _ => None,
+    };
+    if let Some(relative) = in_workspace {
+        let parts: Vec<String> = relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        return Ok(parts.join("/"));
+    }
+    let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("image.png");
+    let extension = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if !IMAGE_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(NoteError::Io(format!("\"{name}\" isn't an image.")));
+    }
+    save_asset(workspace, name, &fs::read(source)?)
+}
+
 /// A file in the workspace (path relative to it), as bytes; nothing outside it.
 pub fn read_workspace_file(workspace: &Path, file: &str) -> Result<Vec<u8>, NoteError> {
     let path = inside(workspace, file).ok_or(NoteError::NotFound)?;

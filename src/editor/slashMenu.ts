@@ -2,7 +2,7 @@
 // lists blocks to insert (headings, lists, maths, tables, columns…). The commands come from the
 // backend, which makes sure each one keeps the note valid.
 
-import type { Completion, CompletionContext, CompletionResult, CompletionSource } from "@codemirror/autocomplete";
+import { type Completion, type CompletionContext, type CompletionResult, type CompletionSource, startCompletion } from "@codemirror/autocomplete";
 import * as api from "../api";
 import type { Format } from "./formatting";
 
@@ -16,6 +16,26 @@ const commandsFor = (format: Format) => {
 /** Forgets the commands (for tests, which each use their own fake backend). */
 export function forgetSlashCommands() {
   commands.clear();
+}
+
+/**
+ * Image: the image code, with the workspace's images suggested for its address (see
+ * imageSuggestions.ts). Not one of the backend's commands, which each leave a note valid as
+ * inserted: an image without its file isn't, until one is chosen.
+ */
+function imageCommand(format: Format): api.SlashCommand {
+  const insert = format === "typst" ? '#image("")' : "![]()";
+  return {
+    id: "image",
+    label: "Image",
+    section: "Insert",
+    keywords: ["picture", "photo", "figure", "png", "jpg", "svg"],
+    description: "A picture from the workspace, or one on the computer.",
+    insert,
+    cursor: insert.length - (format === "typst" ? 2 : 1),
+    selection: 0,
+    block: true,
+  };
 }
 
 /** A command matches if its name, or one of the other words it's known by, has what's typed. */
@@ -35,7 +55,7 @@ export function slashMenu(format: Format): CompletionSource {
     // Inside maths, "/" divides.
     if (format === "typst" && (before.match(/(?<!\\)\$/g)?.length ?? 0) % 2 === 1) return null;
 
-    const all = await commandsFor(format);
+    const all = [...(await commandsFor(format)), imageCommand(format)];
     const query = typed.text.slice(1).toLowerCase();
     const sections = [...new Set(all.map((command) => command.section))];
     const atLineStart = before.trim() === "";
@@ -60,6 +80,8 @@ export function slashMenu(format: Format): CompletionSource {
                 selection: { anchor: at, head: at + command.selection },
                 userEvent: "input.complete",
               });
+              // (An image's address is chosen from the workspace's images, or a file.)
+              if (command.id === "image") setTimeout(() => startCompletion(view));
             },
           }),
         ),

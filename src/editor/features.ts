@@ -9,6 +9,7 @@ import { codeBlocks } from "./codeBlocks";
 import { columnBlocks } from "./columns";
 import { drawnBlocks } from "./drawnBlocks";
 import { headingFolds } from "./headingFolds";
+import { imageSource } from "./imageSuggestions";
 import { images } from "./images";
 import { livePreview } from "./livePreview";
 import { followNoteLinks, noteLinkSource } from "./noteLinks";
@@ -49,10 +50,12 @@ export function editorFeatures(
                   slashMenu("typst"),
                   noteLinkSource("typst"),
                   citationSource(),
+                  imageSource("typst"),
                 ])
               : suggestions([
                   slashMenu("markdown"),
                   noteLinkSource("markdown"),
+                  imageSource("markdown"),
                 ]),
           ],
     ];
@@ -78,7 +81,8 @@ export function editorFeatures(
           slashMenu("typst"),
           noteLinkSource("typst"),
           citationSource({ addBibliography: !inColumn }),
+          imageSource("typst"),
         ])
-      : suggestions([slashMenu("markdown"), noteLinkSource("markdown")]),
+      : suggestions([slashMenu("markdown"), noteLinkSource("markdown"), imageSource("markdown")]),
   ];
 }

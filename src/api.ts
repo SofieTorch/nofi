@@ -327,6 +327,20 @@ export function searchNotes(query: string): Promise<TextMatch[]> {
   return invoke("search_notes", { query });
 }
 
+/** Shows the native file picker for an image. Resolves to its full path, or null if the user cancels. */
+export async function pickImage(): Promise<string | null> {
+  const selected = await open({ multiple: false, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "svg"] }] });
+  return typeof selected === "string" ? selected : null;
+}
+
+/**
+ * An image chosen on the computer (its full path), for a note: its path in the workspace. One from
+ * elsewhere is copied into the `assets` folder first.
+ */
+export function importAsset(path: string): Promise<string> {
+  return invoke("import_asset", { path });
+}
+
 /** Saves an image (pasted or dropped) in the workspace's `assets` folder; returns its path there. */
 export function saveAsset(name: string, bytes: Uint8Array): Promise<string> {
   return invoke("save_asset", bytes, { headers: { name: encodeURIComponent(name) } });
