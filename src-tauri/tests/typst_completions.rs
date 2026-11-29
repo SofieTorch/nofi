@@ -2,7 +2,7 @@
 //! offer what a page can be set to; after `paper: ` the paper sizes; in maths, symbols; and so on.
 //! Positions are counted the way the editor counts characters.
 
-use marginalia_lib::completions::{complete, Suggestion, Suggestions};
+use typei_lib::completions::{complete, Suggestion, Suggestions};
 
 /// Suggestions with the cursor at `|`.
 fn at_cursor(text_with_cursor: &str, explicit: bool) -> Option<Suggestions> {

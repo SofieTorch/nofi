@@ -1,4 +1,4 @@
-// Settings: a panel, opened from the app's menu (Marginalia › Settings…, ⌘,), for how the app
+// Settings: a panel, opened from the app's menu (Typei › Settings…, ⌘,), for how the app
 // behaves in every workspace: whether blocks show handles to drag them around, and what boards are
 // drawn on (plain white, the default; or a grid, like Miro's).
 
@@ -21,7 +21,7 @@ beforeEach(() => {
 async function openSettings() {
   render(<App />);
   await screen.findByRole("heading", { name: "Research" });
-  await chooseInMenu("Marginalia › Settings…");
+  await chooseInMenu("Typei › Settings…");
   return screen.getByRole("dialog", { name: "Settings" });
 }
 

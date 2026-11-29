@@ -1,7 +1,7 @@
 //! Spec: drawing the maths in a note with the real Typst compiler, so the editor can show
 //! `$x^2$` as a formula instead of code.
 
-use marginalia_lib::maths::render_maths;
+use typei_lib::maths::render_maths;
 
 /// The width and height an SVG declares, in points.
 fn size_of(svg: &str) -> (f64, f64) {

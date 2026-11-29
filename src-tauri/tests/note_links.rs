@@ -2,8 +2,8 @@
 //! note's file, written from the note's own folder: `#link("Ideas.md")[…]` in Typst, `[…](Ideas.md)`
 //! in Markdown (with %20 for spaces). Links to notes that don't exist yet count too.
 
-use marginalia_lib::links::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::links::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 
@@ -257,12 +257,12 @@ mod zotero_papers_with_annotations {
     #[test]
     fn lists_the_papers_whose_annotations_are_kept_here() {
         let workspace = workspace_with(&[
-            (".marginalia/zotero/ABC123.annotations.json", "{}"),
-            (".marginalia/zotero/1_XYZ.annotations.json", "{}"),
-            (".marginalia/zotero/notes.txt", ""),
+            (".typei/zotero/ABC123.annotations.json", "{}"),
+            (".typei/zotero/1_XYZ.annotations.json", "{}"),
+            (".typei/zotero/notes.txt", ""),
         ]);
 
-        let mut found = marginalia_lib::links::zotero_papers_with_annotations(workspace.path());
+        let mut found = typei_lib::links::zotero_papers_with_annotations(workspace.path());
         found.sort();
 
         assert_eq!(found, vec!["1_XYZ".to_string(), "ABC123".to_string()]);
@@ -272,7 +272,7 @@ mod zotero_papers_with_annotations {
     fn none_when_there_are_none() {
         let workspace = workspace_with(&[]);
 
-        assert!(marginalia_lib::links::zotero_papers_with_annotations(workspace.path()).is_empty());
+        assert!(typei_lib::links::zotero_papers_with_annotations(workspace.path()).is_empty());
     }
 }
 

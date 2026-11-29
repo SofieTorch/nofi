@@ -27,7 +27,7 @@ async function renderOpenWorkspace() {
 
 async function openSettings() {
   await renderOpenWorkspace();
-  await chooseInMenu("Marginalia › Settings…");
+  await chooseInMenu("Typei › Settings…");
   return within(screen.getByRole("dialog", { name: "Settings" }));
 }
 

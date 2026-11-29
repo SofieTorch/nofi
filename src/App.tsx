@@ -65,7 +65,7 @@ function App() {
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
       {/* No top bar here, so this strip lets the user drag the window. */}
       <div data-tauri-drag-region className="fixed inset-x-0 top-0 h-10" />
-      <h1 className="text-2xl font-semibold">Welcome to Marginalia</h1>
+      <h1 className="text-2xl font-semibold">Welcome to Typei</h1>
       <p className="max-w-sm text-neutral-500">
         Pick a folder on your computer. All your notes, PDFs and boards will be stored there.
       </p>

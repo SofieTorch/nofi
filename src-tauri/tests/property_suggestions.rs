@@ -1,8 +1,8 @@
 //! Spec: suggestions for the properties table. There are no fixed fields, so names and values are
 //! suggested from what the workspace's notes already use, plus a few common names to start with.
 
-use marginalia_lib::properties::suggest_properties;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::properties::suggest_properties;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 
@@ -26,7 +26,7 @@ fn used_names(workspace: &TempDir) -> Vec<String> {
         .collect()
 }
 
-fn suggestion(workspace: &TempDir, key: &str) -> marginalia_lib::properties::KnownProperty {
+fn suggestion(workspace: &TempDir, key: &str) -> typei_lib::properties::KnownProperty {
     suggest_properties(workspace.path()).into_iter().find(|p| p.key == key).unwrap()
 }
 

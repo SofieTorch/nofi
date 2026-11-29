@@ -2,8 +2,8 @@
 //! the browser (or mail app); files in the workspace that the app doesn't show itself open in
 //! their own app. Nothing else: no other kinds of addresses, and nothing outside the workspace.
 
-use marginalia_lib::external::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::external::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 

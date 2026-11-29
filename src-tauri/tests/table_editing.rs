@@ -2,8 +2,8 @@
 //! cursor is, turning the header row on and off, and giving it a caption (which makes it a numbered
 //! figure). Positions are counted the way the editor counts characters. Every edit leaves valid Typst.
 
-use marginalia_lib::problems::check_note;
-use marginalia_lib::tables::{edit_table, read_table, table_info, TableAction};
+use typei_lib::problems::check_note;
+use typei_lib::tables::{edit_table, read_table, table_info, TableAction};
 
 const TABLE: &str = "#table(\n  columns: 3,\n  table.header[*Model*][*Year*][*Venue*],\n  [Transformer], [2017], [NeurIPS],\n  [BERT], [2018], [NAACL],\n)";
 

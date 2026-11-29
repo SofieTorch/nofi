@@ -2,10 +2,10 @@
 //! a note shows them with Typst's `#image("…")`, the path starting from the note's own folder.
 //! Typst can read the workspace's files for that, and nothing outside the workspace.
 
-use marginalia_lib::assets::*;
-use marginalia_lib::pages::render_pages_at;
-use marginalia_lib::problems::check_note_at;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::assets::*;
+use typei_lib::pages::render_pages_at;
+use typei_lib::problems::check_note_at;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 

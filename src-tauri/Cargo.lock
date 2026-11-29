@@ -2926,37 +2926,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
-name = "marginalia"
-version = "0.1.0"
-dependencies = [
- "hayagriva",
- "hayro",
- "notify-debouncer-mini",
- "objc2",
- "objc2-app-kit",
- "png",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tempfile",
- "trash",
- "typst",
- "typst-assets",
- "typst-ide",
- "typst-kit",
- "typst-layout",
- "typst-pdf",
- "typst-render",
- "typst-svg",
- "unicode-normalization",
- "yaml-rust2",
-]
-
-[[package]]
 name = "markup5ever"
 version = "0.39.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5613,6 +5582,37 @@ name = "typed-arena"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a"
+
+[[package]]
+name = "typei"
+version = "0.1.0"
+dependencies = [
+ "hayagriva",
+ "hayro",
+ "notify-debouncer-mini",
+ "objc2",
+ "objc2-app-kit",
+ "png",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tempfile",
+ "trash",
+ "typst",
+ "typst-assets",
+ "typst-ide",
+ "typst-kit",
+ "typst-layout",
+ "typst-pdf",
+ "typst-render",
+ "typst-svg",
+ "unicode-normalization",
+ "yaml-rust2",
+]
 
 [[package]]
 name = "typeid"

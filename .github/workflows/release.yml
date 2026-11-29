@@ -1,0 +1,68 @@
+# Builds Typei for macOS (one app for Apple Silicon and Intel) when a version tag is pushed, and
+# attaches it to a draft GitHub release, to check and publish by hand:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# The tag must match the version in src-tauri/tauri.conf.json (and package.json, Cargo.toml).
+# Not signed with an Apple Developer ID yet (only ad hoc): the first time it's opened on a Mac,
+# right-click › Open, or allow it in System Settings › Privacy & Security.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches the app's version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but the app's version is $version (src-tauri/tauri.conf.json)."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # Both Mac chips, and WebAssembly for Typst's parser in the editor (scripts/build-parser.mjs).
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,wasm32-unknown-unknown
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+            typst-parser -> target
+
+      - run: npm ci
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: Typei __VERSION__
+          releaseBody: See the assets below to download Typei for macOS.
+          releaseDraft: true
+          args: --target universal-apple-darwin
+
+      # (Run by hand from the Actions tab, without a tag: the app is kept with the run instead.)
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type != 'tag'
+        with:
+          name: Typei-macOS
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg

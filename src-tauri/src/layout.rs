@@ -1,4 +1,4 @@
-//! How the user arranged a workspace's window. Saved per workspace, inside `.marginalia/`.
+//! How the user arranged a workspace's window. Saved per workspace, inside `.typei/`.
 
 use crate::workspace::APP_DATA_DIR;
 use serde::{Deserialize, Serialize};

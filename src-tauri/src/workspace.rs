@@ -1,5 +1,5 @@
 //! The workspace is the folder the user picks to hold all their notes, PDFs and boards.
-//! Everything Marginalia stores lives inside it, so the app works fully offline and the
+//! Everything Typei stores lives inside it, so the app works fully offline and the
 //! user owns their files.
 
 use serde::{Deserialize, Serialize, Serializer};
@@ -8,7 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Name of the hidden folder, inside the workspace, where the app keeps its own data.
-pub const APP_DATA_DIR: &str = ".marginalia";
+pub const APP_DATA_DIR: &str = ".typei";
+/// Its name when the app was called Marginalia: moved to `APP_DATA_DIR` when the workspace opens.
+const OLD_APP_DATA_DIR: &str = ".marginalia";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Workspace {
@@ -146,6 +148,18 @@ impl Settings {
         Self { file: file.into() }
     }
 
+    /// Copies the settings from an older file (from when the app was called Marginalia) if there
+    /// are none yet.
+    pub fn carry_over_from(&self, old: &Path) {
+        if self.file.exists() || !old.is_file() {
+            return;
+        }
+        if let Some(folder) = self.file.parent() {
+            let _ = fs::create_dir_all(folder);
+        }
+        let _ = fs::copy(old, &self.file);
+    }
+
     fn load(&self) -> SettingsData {
         fs::read_to_string(&self.file)
             .ok()
@@ -168,7 +182,11 @@ pub fn open_folder(path: &Path) -> Result<Workspace, WorkspaceError> {
     if !path.is_dir() {
         return Err(WorkspaceError::NotAFolder(path.to_path_buf()));
     }
-    fs::create_dir_all(path.join(APP_DATA_DIR))?;
+    let (old, app_data) = (path.join(OLD_APP_DATA_DIR), path.join(APP_DATA_DIR));
+    if old.is_dir() && !app_data.exists() {
+        fs::rename(&old, &app_data)?;
+    }
+    fs::create_dir_all(app_data)?;
 
     Ok(Workspace { name: folder_name(path), path: path.to_path_buf() })
 }

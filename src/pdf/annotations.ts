@@ -50,10 +50,10 @@ export const isZoteroPaper = (pdf: string) => pdf.startsWith("zotero:");
 
 /**
  * The file keeping a PDF's annotations: beside it, or for a Zotero paper in the workspace's
- * hidden folder (`.marginalia/zotero/<paper id>.annotations.json`).
+ * hidden folder (`.typei/zotero/<paper id>.annotations.json`).
  */
 export const annotationsFile = (pdf: string) =>
-  isZoteroPaper(pdf) ? `.marginalia/zotero/${pdf.slice("zotero:".length)}.annotations.json` : `${pdf.replace(/\.pdf$/i, "")}.annotations.json`;
+  isZoteroPaper(pdf) ? `.typei/zotero/${pdf.slice("zotero:".length)}.annotations.json` : `${pdf.replace(/\.pdf$/i, "")}.annotations.json`;
 
 type File = { pdf: string; annotations: Kept[] } & Record<string, unknown>;
 

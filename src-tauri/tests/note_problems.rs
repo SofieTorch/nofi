@@ -2,8 +2,8 @@
 //! offering fixes that turn it back into a note that draws. The most common accidents in normal
 //! writing are characters that mean something in Typst: `$5`, `user@mail.com`, `2 * 3`, `C#`.
 
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::problems::{check_note, Fix, Problem};
+use typei_lib::pages::render_pages;
+use typei_lib::problems::{check_note, Fix, Problem};
 
 fn problems(note: &str) -> Vec<Problem> {
     check_note(note)

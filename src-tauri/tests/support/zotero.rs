@@ -2,7 +2,7 @@
 //! tests/zotero_library.rs and tests/citations.rs).
 #![allow(dead_code)]
 
-use marginalia_lib::zotero::*;
+use typei_lib::zotero::*;
 use rusqlite::{params, Connection};
 use std::fs;
 use std::path::Path;

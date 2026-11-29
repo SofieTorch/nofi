@@ -626,7 +626,7 @@ describe("Links in a PDF to what moved", () => {
 
   it("a Zotero paper's links follow too", async () => {
     vi.mocked(api.zoteroPapersWithAnnotations).mockResolvedValue(["ABC123"]);
-    notes[".marginalia/zotero/ABC123.annotations.json"] = JSON.stringify({
+    notes[".typei/zotero/ABC123.annotations.json"] = JSON.stringify({
       pdf: "zotero:ABC123",
       annotations: [{ id: "l1", type: "link", page: 1, quote: "draft", to: "Papers/Old/draft.typ" }],
     });
@@ -635,7 +635,7 @@ describe("Links in a PDF to what moved", () => {
 
     drag(await screen.findByRole("button", { name: "draft.typ" }), row("Empty"));
 
-    await vi.waitFor(() => expect(linksIn(".marginalia/zotero/ABC123.annotations.json")).toEqual(["Empty/draft.typ"]));
+    await vi.waitFor(() => expect(linksIn(".typei/zotero/ABC123.annotations.json")).toEqual(["Empty/draft.typ"]));
   });
 
   it("a PDF without links isn't touched: no annotations file is made for it", async () => {

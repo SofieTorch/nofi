@@ -1,12 +1,12 @@
 //! Spec: what the file explorer lists for an open workspace.
 
-use marginalia_lib::files::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::files::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
 
-/// A freshly opened workspace, so it already has its `.marginalia` folder like in the app.
+/// A freshly opened workspace, so it already has its `.typei` folder like in the app.
 fn workspace() -> TempDir {
     let folder = TempDir::new().unwrap();
     open_folder(folder.path()).unwrap();

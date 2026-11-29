@@ -1,8 +1,8 @@
 //! Spec: renaming a note, e.g. right after creating it, to give "Untitled" a real name.
 //! The user types only the name; the format (extension) stays the same.
 
-use marginalia_lib::notes::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::notes::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 

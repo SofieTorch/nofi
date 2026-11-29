@@ -1,7 +1,7 @@
 //! Spec: drawing a table, figure or grid on its own, so the writing view can show it as it will
 //! look instead of as code (like maths).
 
-use marginalia_lib::maths::{render_block, BLOCK_WIDTH_PT};
+use typei_lib::maths::{render_block, BLOCK_WIDTH_PT};
 
 fn size_of(svg: &str) -> (f64, f64) {
     let number = |attribute: &str| -> f64 {

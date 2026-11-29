@@ -3,9 +3,9 @@
 //! them. A new board starts empty (an empty file is an empty board). For the graph, a board links
 //! to the notes it shows as cards, and to the notes its text cards link to.
 
-use marginalia_lib::links::note_links;
-use marginalia_lib::notes::create_board;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::links::note_links;
+use typei_lib::notes::create_board;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 

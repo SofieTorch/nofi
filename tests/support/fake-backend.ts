@@ -143,7 +143,7 @@ const menuItems = {
   "Edit › Undo": "undo",
   "Edit › Redo": "redo",
   "Edit › Show Suggestions": "show-suggestions",
-  "Marginalia › Settings…": "open-settings",
+  "Typei › Settings…": "open-settings",
   "File › Go to File…": "go-to-file",
   "View › Command Palette…": "command-palette",
   "View › Graph View": "graph-view",

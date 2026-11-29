@@ -25,7 +25,7 @@ const hoverEdge = () => screen.getByLabelText("Show file explorer");
 const pinButton = () => screen.getByRole("button", { name: /pin file explorer/i });
 /** Chooses the sidebar's side in Settings. */
 async function chooseSideInSettings(side: "Left" | "Right") {
-  await chooseInMenu("Marginalia › Settings…");
+  await chooseInMenu("Typei › Settings…");
   const settings = screen.getByRole("dialog", { name: "Settings" });
   await userEvent.click(within(within(settings).getByRole("radiogroup", { name: "Sidebar" })).getByRole("radio", { name: side }));
   return settings;
@@ -241,7 +241,7 @@ describe("File explorer: left or right side", () => {
     vi.mocked(api.getExplorerLayout).mockResolvedValue({ side: "right", mode: "pinned" });
     await renderOpenWorkspace();
 
-    await chooseInMenu("Marginalia › Settings…");
+    await chooseInMenu("Typei › Settings…");
 
     const settings = screen.getByRole("dialog", { name: "Settings" });
     expect(within(settings).getByRole("heading", { name: "This workspace" })).toBeInTheDocument();

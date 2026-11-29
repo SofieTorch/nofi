@@ -1,8 +1,8 @@
 //! Spec: where the file explorer (the sidebar) sits, whether it stays open, and which of its
 //! sections (Files, Library) are folded away, remembered per workspace.
 
-use marginalia_lib::layout::*;
-use marginalia_lib::workspace::{open_folder, APP_DATA_DIR};
+use typei_lib::layout::*;
+use typei_lib::workspace::{open_folder, APP_DATA_DIR};
 use std::fs;
 use tempfile::TempDir;
 

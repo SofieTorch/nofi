@@ -884,6 +884,12 @@ pub fn run() {
         .manage(OpenPages::default())
         .manage(OpenPdfs::default())
         .setup(|app| {
+            // The app used to be Marginalia, its settings kept under another identifier: carried over.
+            if let Ok(config_dir) = app.path().app_config_dir() {
+                if let Some(support) = config_dir.parent() {
+                    settings(app.handle()).carry_over_from(&support.join("marginalia.sofiatoro.com/settings.json"));
+                }
+            }
             // Finding the computer's fonts takes a moment: do it now, before the first drawing. Then a
             // small note is drawn, so the first preview doesn't also wait for Typst's first drawing
             // (reading the default fonts, and what it keeps for later drawings).

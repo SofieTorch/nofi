@@ -2,8 +2,8 @@
 //! with what was typed is a match: which note, where (the line, and the column counted like the
 //! editor counts), and a preview of the line to show.
 
-use marginalia_lib::search::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::search::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 
@@ -77,7 +77,7 @@ mod finding_text_in_notes {
     fn looks_in_folders_but_not_in_hidden_ones_or_other_kinds_of_files() {
         let workspace = workspace_with(&[
             ("Papers/Attention.typ", "needle"),
-            (".marginalia/cache.typ", "needle"),
+            (".typei/cache.typ", "needle"),
             ("notes.txt", "needle"),
         ]);
 

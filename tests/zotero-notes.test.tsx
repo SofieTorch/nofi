@@ -1,7 +1,7 @@
 // Notes on a Zotero paper, like on a PDF in the workspace (see pdf-annotations.test.tsx).
 //
-// Its highlights and note marks are kept in the workspace's hidden `.marginalia` folder
-// (`.marginalia/zotero/<paper id>.annotations.json`): each workspace has its own. Notes cite the
+// Its highlights and note marks are kept in the workspace's hidden `.typei` folder
+// (`.typei/zotero/<paper id>.annotations.json`): each workspace has its own. Notes cite the
 // paper with `zotero:<paper id>#page=3&quote=…` links, named by its authors and year.
 //
 // The first note added on a paper makes its source note, at the top of the workspace. Its name is
@@ -33,7 +33,7 @@ const zotero: api.ZoteroLibrary = {
   ],
 };
 
-const ANNOTATIONS = ".marginalia/zotero/GPT30001.annotations.json";
+const ANNOTATIONS = ".typei/zotero/GPT30001.annotations.json";
 const NOTE = "Language Models are Few-Shot Learners notes.typ";
 
 let notes: Record<string, string>;

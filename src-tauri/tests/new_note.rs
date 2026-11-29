@@ -1,8 +1,8 @@
 //! Spec: creating a new note in the workspace.
 
-use marginalia_lib::files::list_files;
-use marginalia_lib::notes::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::files::list_files;
+use typei_lib::notes::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 

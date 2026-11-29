@@ -1,7 +1,7 @@
 // Drawing a PDF's pages in the app (hayro), off the window's thread: see src/pdf_pages.rs.
 
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::pdf_pages::PdfPages;
+use typei_lib::pages::render_pages;
+use typei_lib::pdf_pages::PdfPages;
 
 /// A PDF's bytes, made by Typst: pages `width` × `height` points, with a black box at the top left of the first.
 fn a_pdf(pages: usize) -> Vec<u8> {

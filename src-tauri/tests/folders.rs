@@ -3,10 +3,10 @@
 //! into other folders. A PDF's annotations always go with it. Nothing outside the workspace is
 //! ever touched.
 
-use marginalia_lib::folders::*;
-use marginalia_lib::layout::{load_open_folders, load_open_in_library, save_open_folders, save_open_in_library};
-use marginalia_lib::notes::{create_board, create_note_in, NoteFormat, RenameError};
-use marginalia_lib::workspace::open_folder;
+use typei_lib::folders::*;
+use typei_lib::layout::{load_open_folders, load_open_in_library, save_open_folders, save_open_in_library};
+use typei_lib::notes::{create_board, create_note_in, NoteFormat, RenameError};
+use typei_lib::workspace::open_folder;
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
@@ -163,7 +163,7 @@ mod deleting_a_folder {
 
         assert!(delete(&workspace, "").1.is_empty());
         assert!(delete(&workspace, "..").1.is_empty());
-        assert!(delete(&workspace, ".marginalia").1.is_empty());
+        assert!(delete(&workspace, ".typei").1.is_empty());
     }
 
     #[test]

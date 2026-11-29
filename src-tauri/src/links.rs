@@ -92,9 +92,9 @@ fn board_links(board: &str, text: &str) -> Vec<String> {
 }
 
 /// The Zotero papers (their ids) whose annotations are kept in the workspace's hidden folder,
-/// `.marginalia/zotero/<id>.annotations.json`.
+/// `.typei/zotero/<id>.annotations.json`.
 pub fn zotero_papers_with_annotations(workspace: &Path) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(workspace.join(".marginalia/zotero")) else { return vec![] };
+    let Ok(entries) = fs::read_dir(workspace.join(crate::workspace::APP_DATA_DIR).join("zotero")) else { return vec![] };
     entries
         .flatten()
         .filter_map(|entry| entry.file_name().to_str()?.strip_suffix(crate::files::ANNOTATIONS_SUFFIX).map(str::to_string))

@@ -40,7 +40,7 @@ fn list_folder(folder: &Path, relative: &str) -> io::Result<Vec<FileEntry>> {
     for item in fs::read_dir(folder)? {
         let item = item?;
         let name = item.file_name().to_string_lossy().into_owned();
-        // Hidden files, including the app's own `.marginalia` folder.
+        // Hidden files, including the app's own `.typei` folder.
         if name.starts_with('.') {
             continue;
         }

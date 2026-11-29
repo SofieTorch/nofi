@@ -4,8 +4,8 @@
 //! The style is the note's own: the `style:` of its `#bibliography(…)`, IEEE if it has none (as in
 //! Typst). The page settings change it there, so the note stays plain Typst.
 
-use marginalia_lib::citation_styles::*;
-use marginalia_lib::citations::REFERENCES;
+use typei_lib::citation_styles::*;
+use typei_lib::citations::REFERENCES;
 use std::fs;
 use tempfile::TempDir;
 

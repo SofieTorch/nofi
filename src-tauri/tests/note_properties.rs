@@ -2,8 +2,8 @@
 //! fields: any name, and the type comes from the value. Markdown notes keep them in the standard
 //! `---` frontmatter; Typst notes in `#metadata((…)) <properties>`, which Typst itself can read.
 
-use marginalia_lib::notes::NoteFormat::{self, Markdown, Typst};
-use marginalia_lib::properties::*;
+use typei_lib::notes::NoteFormat::{self, Markdown, Typst};
+use typei_lib::properties::*;
 
 fn text(value: &str) -> Value {
     Value::Text(value.into())

@@ -1,6 +1,6 @@
 //! Watching the workspace's folder, so the explorer shows files as they come and go (made in
 //! Finder, by another app, or synced). Quick runs of changes are told once; changes in the app's
-//! own `.marginalia` folder don't count.
+//! own `.typei` folder don't count.
 
 use crate::workspace::APP_DATA_DIR;
 use notify_debouncer_mini::notify::RecursiveMode;

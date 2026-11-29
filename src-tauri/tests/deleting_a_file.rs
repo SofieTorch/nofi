@@ -2,8 +2,8 @@
 //! Trash, so it can still be brought back from there. Here a stand-in records what would go to
 //! the Trash, so the tests don't fill the real one.
 
-use marginalia_lib::notes::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::notes::*;
+use typei_lib::workspace::open_folder;
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;

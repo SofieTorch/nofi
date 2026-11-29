@@ -1,6 +1,6 @@
 //! Spec: choosing the folder where everything lives, and reopening it on the next launch.
 
-use marginalia_lib::workspace::*;
+use typei_lib::workspace::*;
 use std::fs;
 use tempfile::TempDir;
 
@@ -33,12 +33,40 @@ mod choosing_a_folder_as_the_workspace {
 
     /// Like Obsidian's `.obsidian`: app data stays out of the way of the user's own files.
     #[test]
-    fn app_data_is_kept_in_a_hidden_marginalia_folder_inside_the_workspace() {
+    fn app_data_is_kept_in_a_hidden_typei_folder_inside_the_workspace() {
         let folder = TempDir::new().unwrap();
 
         open_folder(folder.path()).unwrap();
 
-        assert!(folder.path().join(APP_DATA_DIR).is_dir());
+        assert_eq!(APP_DATA_DIR, ".typei");
+        assert!(folder.path().join(".typei").is_dir());
+    }
+
+    /// The app used to be called Marginalia: a workspace's `.marginalia` folder becomes `.typei`.
+    #[test]
+    fn a_workspace_from_when_the_app_was_marginalia_keeps_its_data() {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir_all(folder.path().join(".marginalia/zotero")).unwrap();
+        fs::write(folder.path().join(".marginalia/zotero/ABCD2345.annotations.json"), "[]").unwrap();
+
+        open_folder(folder.path()).unwrap();
+
+        assert_eq!(fs::read_to_string(folder.path().join(".typei/zotero/ABCD2345.annotations.json")).unwrap(), "[]");
+        assert!(!folder.path().join(".marginalia").exists());
+    }
+
+    #[test]
+    fn an_old_marginalia_folder_left_beside_a_typei_one_is_left_alone() {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir_all(folder.path().join(".typei")).unwrap();
+        fs::write(folder.path().join(".typei/layout.json"), "new").unwrap();
+        fs::create_dir_all(folder.path().join(".marginalia")).unwrap();
+        fs::write(folder.path().join(".marginalia/layout.json"), "old").unwrap();
+
+        open_folder(folder.path()).unwrap();
+
+        assert_eq!(fs::read_to_string(folder.path().join(".typei/layout.json")).unwrap(), "new");
+        assert!(folder.path().join(".marginalia/layout.json").exists());
     }
 
     /// Users must be able to point the app at a folder that already holds their notes.
@@ -423,5 +451,49 @@ mod zotero_folder {
         choose_zotero_folder(&settings_in(&dir), Some(Path::new("/Volumes/Thesis/Zotero"))).unwrap();
 
         assert!(!editor_settings(&settings_in(&dir)).block_handles);
+    }
+}
+
+/// The app used to be called Marginalia (its settings kept under another identifier): its settings
+/// are carried over the first time, so nothing is lost.
+mod settings_from_marginalia {
+    use super::*;
+
+    #[test]
+    fn are_carried_over_when_there_are_none_yet() {
+        let support = TempDir::new().unwrap();
+        let old = support.path().join("marginalia.sofiatoro.com/settings.json");
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(&old, r#"{"last_workspace":"/Users/me/Thesis"}"#).unwrap();
+        let settings = Settings::at(support.path().join("app.typei/settings.json"));
+
+        settings.carry_over_from(&old);
+
+        assert_eq!(fs::read_to_string(support.path().join("app.typei/settings.json")).unwrap(), r#"{"last_workspace":"/Users/me/Thesis"}"#);
+    }
+
+    #[test]
+    fn arent_when_there_are_some_already() {
+        let support = TempDir::new().unwrap();
+        let old = support.path().join("marginalia.sofiatoro.com/settings.json");
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(&old, "old").unwrap();
+        let new = support.path().join("app.typei/settings.json");
+        fs::create_dir_all(new.parent().unwrap()).unwrap();
+        fs::write(&new, "new").unwrap();
+
+        Settings::at(&new).carry_over_from(&old);
+
+        assert_eq!(fs::read_to_string(&new).unwrap(), "new");
+    }
+
+    #[test]
+    fn nothing_happens_without_old_ones() {
+        let support = TempDir::new().unwrap();
+        let new = support.path().join("app.typei/settings.json");
+
+        Settings::at(&new).carry_over_from(&support.path().join("marginalia.sofiatoro.com/settings.json"));
+
+        assert!(!new.exists());
     }
 }

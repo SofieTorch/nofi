@@ -1,8 +1,8 @@
 //! Spec: opening a note to read it, and saving what's typed into it.
 
-use marginalia_lib::files::list_files;
-use marginalia_lib::notes::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::files::list_files;
+use typei_lib::notes::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 
@@ -78,9 +78,9 @@ mod saving_a_note {
     fn a_zotero_papers_annotations_are_saved_in_the_apps_folder_made_if_missing() {
         let workspace = workspace_with(&[]);
 
-        save_note(workspace.path(), ".marginalia/zotero/groups/77/UNIPAPER.annotations.json", "{}").unwrap();
+        save_note(workspace.path(), ".typei/zotero/groups/77/UNIPAPER.annotations.json", "{}").unwrap();
 
-        assert_eq!(contents_of(&workspace, ".marginalia/zotero/groups/77/UNIPAPER.annotations.json"), "{}");
+        assert_eq!(contents_of(&workspace, ".typei/zotero/groups/77/UNIPAPER.annotations.json"), "{}");
     }
 
     #[test]
@@ -120,7 +120,7 @@ mod saving_a_note {
         let everything: Vec<String> = fs::read_dir(workspace.path())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .filter(|name| name != ".marginalia")
+            .filter(|name| name != ".typei")
             .collect();
         assert_eq!(everything, ["Ideas.typ"]);
         assert_eq!(list_files(workspace.path()).unwrap().len(), 1);

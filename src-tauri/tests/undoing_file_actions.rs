@@ -1,8 +1,8 @@
 //! Spec: what the backend does to undo and redo creating a note. (Undoing a rename is just
 //! renaming back, see renaming_a_note.rs.) Undo must never lose anything the user wrote.
 
-use marginalia_lib::notes::*;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::notes::*;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use tempfile::TempDir;
 

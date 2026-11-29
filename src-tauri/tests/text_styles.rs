@@ -2,7 +2,7 @@
 //! shared with the frontend's tests (tests/fixtures/style-toggles.json), which check that the
 //! toolbar produces exactly these results.
 
-use marginalia_lib::problems::check_note;
+use typei_lib::problems::check_note;
 
 fn examples() -> Vec<(String, String)> {
     let file = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/style-toggles.json")).unwrap();

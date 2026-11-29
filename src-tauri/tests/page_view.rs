@@ -1,9 +1,9 @@
 //! Spec: the page view, which shows a Typst note as real pages (like the PDF it would become)
 //! next to the editor, and lets you click on a page to find that spot in the text.
 
-use marginalia_lib::layout::{load_show_pages, load_explorer_layout, save_explorer_layout, save_show_pages, ExplorerLayout, Side};
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::layout::{load_show_pages, load_explorer_layout, save_explorer_layout, save_show_pages, ExplorerLayout, Side};
+use typei_lib::pages::render_pages;
+use typei_lib::workspace::open_folder;
 use tempfile::TempDir;
 
 /// A small page without margins and with 10pt text, so positions on it are easy to predict.

@@ -246,7 +246,7 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
   }
 }
 
-/** The rule Marginalia writes in a #[ … ] around a Typst code block, to number or highlight lines. */
+/** The rule Typei writes in a #[ … ] around a Typst code block, to number or highlight lines. */
 const LINES_RULE = "#show raw.line: it =>";
 
 /** A ``` code block starting at `from` (a line start), with its options; null if there's none. */

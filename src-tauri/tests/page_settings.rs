@@ -2,9 +2,9 @@
 //! Typst code you'd write by hand: `#set page(…)` and `#set text(…)` rules. The settings popover
 //! only edits what it understands; anything else stays as code, untouched.
 
-use marginalia_lib::page_settings::*;
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::problems::check_note;
+use typei_lib::page_settings::*;
+use typei_lib::pages::render_pages;
+use typei_lib::problems::check_note;
 
 fn values(note: &str) -> PageSettings {
     read_page_settings(note).values

@@ -2,9 +2,9 @@
 //! Typst notes get what Typst can do; Markdown notes get Markdown's blocks. Every Typst command
 //! must leave the note valid: inserting it never breaks the pages.
 
-use marginalia_lib::notes::NoteFormat::{self, Markdown, Typst};
-use marginalia_lib::problems::check_note;
-use marginalia_lib::slash::{slash_commands, SlashCommand};
+use typei_lib::notes::NoteFormat::{self, Markdown, Typst};
+use typei_lib::problems::check_note;
+use typei_lib::slash::{slash_commands, SlashCommand};
 
 fn ids(format: NoteFormat) -> Vec<String> {
     slash_commands(format).into_iter().map(|c| c.id).collect()

@@ -129,7 +129,7 @@ fn open_copy(data: &Path) -> Result<Copy, String> {
         return Err("There's no Zotero library in this folder.".into());
     }
     let folder = std::env::temp_dir().join(format!(
-        "marginalia-zotero-{}-{}",
+        "typei-zotero-{}-{}",
         std::process::id(),
         COPIES.fetch_add(1, Ordering::Relaxed)
     ));
@@ -303,7 +303,7 @@ pub fn pdf_of(data: &Path, id: &str) -> Result<PathBuf, String> {
         Some(name) => data.join("storage").join(&key).join(name),
         // (A linked file, somewhere else on the computer.)
         None if link_mode == 2 && Path::new(&path).is_absolute() => PathBuf::from(&path),
-        None => return Err("This PDF is linked from a folder Marginalia can't find yet.".into()),
+        None => return Err("This PDF is linked from a folder Typei can't find yet.".into()),
     };
     if file.is_file() {
         Ok(file)

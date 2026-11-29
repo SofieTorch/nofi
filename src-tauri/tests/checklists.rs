@@ -3,10 +3,10 @@
 //! rule (src/editor/checklistRule.typ, which the editor adds) that draws them as checkboxes, done
 //! tasks dimmed. It's plain Typst: the note draws the same in any Typst program.
 
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::problems::check_note;
-use marginalia_lib::slash::slash_commands;
-use marginalia_lib::notes::NoteFormat;
+use typei_lib::pages::render_pages;
+use typei_lib::problems::check_note;
+use typei_lib::slash::slash_commands;
+use typei_lib::notes::NoteFormat;
 
 fn rule() -> String {
     std::fs::read_to_string("../src/editor/checklistRule.typ").unwrap()

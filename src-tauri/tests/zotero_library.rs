@@ -5,7 +5,7 @@
 //! Each paper (an item) has an id: its key in the user's own library (`ABCD2345`), or the group's
 //! id and its key in a group library (`groups/12/ABCD2345`).
 
-use marginalia_lib::zotero::*;
+use typei_lib::zotero::*;
 use std::fs;
 use std::path::PathBuf;
 use tempfile::TempDir;

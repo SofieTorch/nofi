@@ -2,8 +2,8 @@
 //! pages too. The examples are shared with the frontend's tests (tests/fixtures/code-options.json),
 //! which check that the editor writes exactly these.
 
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::problems::check_note;
+use typei_lib::pages::render_pages;
+use typei_lib::problems::check_note;
 
 fn examples() -> Vec<(String, String)> {
     let file = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/code-options.json")).unwrap();

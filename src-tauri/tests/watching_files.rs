@@ -1,9 +1,9 @@
 //! Spec: the workspace's folder is watched, so the explorer shows files as they come and go
-//! (made in Finder, by another app, or synced). Changes in the app's own `.marginalia` folder
+//! (made in Finder, by another app, or synced). Changes in the app's own `.typei` folder
 //! don't count. Quick runs of changes are told once.
 
-use marginalia_lib::watch::watch_workspace;
-use marginalia_lib::workspace::open_folder;
+use typei_lib::watch::watch_workspace;
+use typei_lib::workspace::open_folder;
 use std::fs;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -57,7 +57,7 @@ fn files_in_folders_count_too() {
 fn the_apps_own_folder_doesnt_count() {
     let (folder, told, _watcher) = watched();
 
-    fs::write(folder.path().join(".marginalia/layout.json"), "{}").unwrap();
+    fs::write(folder.path().join(".typei/layout.json"), "{}").unwrap();
 
     assert!(told.recv_timeout(Duration::from_secs(2)).is_err());
 }

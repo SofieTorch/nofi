@@ -4,9 +4,9 @@
 //! written as the plain Typst for it, read back the same way, and always valid. A setting written
 //! some other way (by hand, as code) reads as "custom" and is kept unless a choice replaces it.
 
-use marginalia_lib::pages::render_pages;
-use marginalia_lib::problems::check_note;
-use marginalia_lib::tables::{edit_table, read_table, Align, Lines, Spacing, TableAction, Widths};
+use typei_lib::pages::render_pages;
+use typei_lib::problems::check_note;
+use typei_lib::tables::{edit_table, read_table, Align, Lines, Spacing, TableAction, Widths};
 
 const TABLE: &str = "#table(\n  columns: 2,\n  table.header([*Model*], [*Year*]),\n  [BERT], [2018],\n  [GPT], [2018],\n)";
 

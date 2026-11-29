@@ -11,8 +11,8 @@
 mod fixture;
 use fixture::Zotero;
 
-use marginalia_lib::citations::*;
-use marginalia_lib::problems::check_note_at;
+use typei_lib::citations::*;
+use typei_lib::problems::check_note_at;
 use std::fs;
 use tempfile::TempDir;
 
