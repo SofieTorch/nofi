@@ -35,6 +35,18 @@ jobs:
             exit 1
           fi
 
+      # Xcode 26, for the Liquid Glass icon (src-tauri/icons/Typei.icon). Without it the app still
+      # builds, with icon.icns only.
+      - name: Use Xcode 26
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$xcode" ]; then
+            sudo xcode-select -s "$xcode"
+          else
+            echo "::warning::No Xcode 26 on this machine: the app gets icon.icns only, without Liquid Glass."
+          fi
+          xcodebuild -version
+
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*

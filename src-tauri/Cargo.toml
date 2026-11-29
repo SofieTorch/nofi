@@ -14,6 +14,12 @@ edition = "2024"
 name = "typei_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+# The app's program is called Typei, capitalised: while developing, that's the name macOS shows
+# for it (in the Dock, the menu bar), since there's no app bundle to name it yet.
+[[bin]]
+name = "Typei"
+path = "src/main.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

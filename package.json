@@ -11,7 +11,8 @@
     "test": "npm run parser && vitest run",
     "test:watch": "npm run parser && vitest",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "parser": "node scripts/build-parser.mjs"
+    "parser": "node scripts/build-parser.mjs",
+    "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
