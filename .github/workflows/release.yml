@@ -4,6 +4,9 @@
 #   git tag v0.1.0 && git push origin v0.1.0
 #
 # The tag must match the version in src-tauri/tauri.conf.json (and package.json, Cargo.toml).
+# Needs two repository secrets, for updates: TAURI_SIGNING_PRIVATE_KEY (the key file's contents)
+# and TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+#
 # Not signed with an Apple Developer ID yet (only ad hoc): the first time it's opened on a Mac,
 # right-click › Open, or allow it in System Settings › Privacy & Security.
 
@@ -53,12 +56,20 @@ jobs:
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The updates' signing key (made with `npm run tauri signer generate`; its public half is in
+          # tauri.conf.json): installed copies only take updates signed with it.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: Typei __VERSION__
           releaseBody: See the assets below to download Typei for macOS.
           releaseDraft: true
-          args: --target universal-apple-darwin
+          # The update (signed) is made here only, so building on a Mac doesn't need the key. With it,
+          # the release gets latest.json, where installed copies look for a newer version: once the
+          # release is published (a draft isn't "the latest").
+          args: --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          includeUpdaterJson: true
 
       # (Run by hand from the Actions tab, without a tag: the app is kept with the run instead.)
       - uses: actions/upload-artifact@v4

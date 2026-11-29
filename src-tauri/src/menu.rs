@@ -23,8 +23,9 @@ const EXPORT_PDF: &str = "export-pdf";
 const CLOSE_TAB: &str = "close-tab";
 const TOGGLE_CODE: &str = "toggle-code";
 const CLOSE_WINDOW: &str = "close-window";
+const CHECK_FOR_UPDATES: &str = "check-for-updates";
 
-const ACTIONS: [&str; 18] = [
+const ACTIONS: [&str; 19] = [
     NEW_NOTE,
     NEW_MARKDOWN_NOTE,
     NEW_BOARD,
@@ -43,6 +44,7 @@ const ACTIONS: [&str; 18] = [
     EXPORT_PDF,
     CLOSE_TAB,
     TOGGLE_CODE,
+    CHECK_FOR_UPDATES,
 ];
 
 /// Items that only make sense while a workspace is open.
@@ -176,6 +178,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         Some(app_menu) if cfg!(target_os = "macos") => {
             app_menu.insert(&settings, 1)?;
             app_menu.insert(&PredefinedMenuItem::separator(app)?, 1)?;
+            // Right after About, like other Mac apps.
+            app_menu.insert(&MenuItem::with_id(app, CHECK_FOR_UPDATES, "Check for Updates…", true, None::<&str>)?, 1)?;
         }
         _ => file.insert(&settings, 6)?,
     }

@@ -3,7 +3,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { message, open, save } from "@tauri-apps/plugin-dialog";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check } from "@tauri-apps/plugin-updater";
 
 export type Workspace = {
   name: string;
@@ -54,7 +56,30 @@ export type MenuAction =
   | "graph-view"
   | "close-pane"
   | "close-tab"
-  | "export-pdf";
+  | "export-pdf"
+  | "check-for-updates";
+
+/**
+ * Looks for a newer version of the app and, if there's one, gets it and puts it in place of this
+ * one (it's opened the next time the app is): its version, or null if this one is the latest.
+ * Rejects if it can't (offline, say).
+ */
+export async function prepareUpdate(): Promise<string | null> {
+  const update = await check();
+  if (!update) return null;
+  await update.downloadAndInstall();
+  return update.version;
+}
+
+/** Restarts the app (into the new version, after an update). */
+export function restartApp(): Promise<void> {
+  return relaunch();
+}
+
+/** Shows a short message in a native dialog. */
+export async function showMessage(text: string): Promise<void> {
+  await message(text, { title: "Typei" });
+}
 
 /** Closes the app's window (⌘W with no tab open): the app quits. */
 export function closeWindow(): Promise<void> {

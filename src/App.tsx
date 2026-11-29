@@ -3,6 +3,7 @@ import * as api from "./api";
 import type { Workspace } from "./api";
 import "./App.css";
 import { flushAllSaves } from "./editor/autosave";
+import { Updates } from "./ui/Updates";
 import { WorkspaceScreen } from "./workspace/WorkspaceScreen";
 
 type State =
@@ -11,6 +12,16 @@ type State =
   | { status: "open"; workspace: Workspace };
 
 function App() {
+  return (
+    <>
+      <Screen />
+      <Updates />
+    </>
+  );
+}
+
+/** The workspace, or the picker to choose one. */
+function Screen() {
   const [state, setState] = useState<State>({ status: "checking" });
   const [recent, setRecent] = useState<Workspace[]>([]);
 

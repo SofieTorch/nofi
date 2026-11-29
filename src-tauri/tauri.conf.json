@@ -28,6 +28,12 @@
       "csp": null
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA1NDlEQkRGNjdCQjBBMzMKUldRekNydG4zOXRKQmZtT3d1RVdzQmM3S0Vucm1oNVZaekRaMmtZeUhYUmNhSzhLR3NOckJEbzMK",
+      "endpoints": ["https://github.com/SofieTorch/typei/releases/latest/download/latest.json"]
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

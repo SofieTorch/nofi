@@ -82,6 +82,9 @@ export function setUpFakeBackend() {
   vi.mocked(api.zoteroLibrary).mockResolvedValue(null);
   vi.mocked(api.zoteroFolder).mockResolvedValue({ path: null, chosen: false });
   vi.mocked(api.chooseZoteroFolder).mockResolvedValue();
+  vi.mocked(api.prepareUpdate).mockResolvedValue(null);
+  vi.mocked(api.restartApp).mockResolvedValue();
+  vi.mocked(api.showMessage).mockResolvedValue();
   vi.mocked(api.citePaper).mockRejectedValue(new Error("Zotero isn't on this computer."));
   vi.mocked(api.updateReferences).mockResolvedValue();
   vi.mocked(api.shownCitations).mockResolvedValue([]);
@@ -144,6 +147,7 @@ const menuItems = {
   "Edit › Redo": "redo",
   "Edit › Show Suggestions": "show-suggestions",
   "Typei › Settings…": "open-settings",
+  "Typei › Check for Updates…": "check-for-updates",
   "File › Go to File…": "go-to-file",
   "View › Command Palette…": "command-palette",
   "View › Graph View": "graph-view",
