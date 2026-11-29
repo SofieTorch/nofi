@@ -51,6 +51,7 @@ export function setUpFakeBackend() {
   vi.mocked(api.createNote).mockResolvedValue("Untitled.typ");
   vi.mocked(api.createBoard).mockResolvedValue("Untitled.canvas");
   vi.mocked(api.notesLinkingTo).mockResolvedValue([]);
+  vi.mocked(api.usesWikilinks).mockResolvedValue(false);
   vi.mocked(api.renameNote).mockImplementation(async (path, newName) =>
     path.replace(/[^/]*?(\.[^./]+)?$/, `${newName}$1`),
   );

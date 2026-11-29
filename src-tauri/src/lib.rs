@@ -21,6 +21,7 @@ pub mod slash;
 pub mod tables;
 mod typst_world;
 pub mod watch;
+pub mod wikilinks;
 pub mod workspace;
 pub mod zotero;
 
@@ -244,6 +245,12 @@ fn copy_into(current: State<CurrentWorkspace>, path: String, folder: String) -> 
 #[tauri::command]
 fn notes_linking_to(current: State<CurrentWorkspace>, path: String) -> Result<Vec<String>, String> {
     Ok(links::notes_linking_to(&current.path()?, &path))
+}
+
+/// Whether [[ writes Obsidian's wikilinks here (in a vault), or Markdown links.
+#[tauri::command]
+fn uses_wikilinks(current: State<CurrentWorkspace>) -> Result<bool, String> {
+    Ok(wikilinks::uses_wikilinks(&current.path()?))
 }
 
 /// Creates an empty board (whiteboard) and returns its path relative to the workspace.
@@ -937,6 +944,7 @@ pub fn run() {
             save_open_in_library,
             create_board,
             notes_linking_to,
+            uses_wikilinks,
             rename_note,
             read_note,
             save_note,

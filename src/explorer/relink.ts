@@ -4,12 +4,15 @@
 // to their new place, and a moved note's own links still point to the same files. A copied note's
 // links are made to work from where the copy is. Links, images and a note's `source` property are
 // changed; websites, Zotero papers, places in the same note and anything in code aren't. A PDF's
-// links to notes (kept with its annotations) are changed the same way.
+// links to notes (kept with its annotations) are changed the same way. Obsidian's wikilinks
+// (`[[Ideas]]`, which name a file rather than give its path) are changed only when their name
+// wouldn't mean the same file anymore.
 
 import { findFormatting, type Format, noteFormat } from "../editor/formatting";
 import { editNote, relativePath, resolvePath } from "../editor/noteLinks";
 import type { FileEntry } from "../api";
 import { relinkPageLinks } from "../pdf/annotations";
+import { resolveWikilink, wikilinkName, wikilinksIn } from "../editor/wikilinks";
 
 /** A file or folder that moved, or was copied: where it was, and where it is now (or the copy). */
 export type Moved = { from: string; to: string };
@@ -29,10 +32,15 @@ const TYPST_ADDRESS = /#(?:link|image)\(\s*"((?:[^"\\\n]|\\.)*)"/g;
 const MARKDOWN_ADDRESS = /\]\(([^)\s]+)\)/g;
 const SOURCE = /^([ \t]*source:[ \t]*)(?:"((?:[^"\\\n]|\\.)*)"|([^\s",)][^\n,)]*?))[ \t]*,?[ \t]*$/gm;
 
+/** Where code is in a note: links in it aren't links. */
+function codeIn(text: string, format: Format) {
+  const code = findFormatting(text, format).filter((s) => s.kind === "code" || s.kind === "codeblock");
+  return (at: number) => code.some((span) => span.from <= at && at < span.to);
+}
+
 /** The file addresses written in a note: links, images and its `source` property. */
 function addressesIn(text: string, format: Format): Address[] {
-  const code = findFormatting(text, format).filter((s) => s.kind === "code" || s.kind === "codeblock");
-  const inCode = (at: number) => code.some((span) => span.from <= at && at < span.to);
+  const inCode = codeIn(text, format);
   const found: Address[] = [];
   const add = (from: number, written: string, address: string) => {
     if (!inCode(from)) found.push({ from, to: from + written.length, address });
@@ -64,12 +72,36 @@ function write(note: string, target: string, old: string, format: Format, quoted
 }
 
 /**
- * Changes the links in notes (`notes`: every note's path now) after files moved (`moves`), or
- * were copied (`copies`).
+ * The changes to a Markdown note's wikilinks: each goes to the file it went to (`before`, the
+ * workspace's files then, from where the note was), or where that file is now (`now`, its files now).
  */
-export async function relink(notes: string[], moves: Moved[], copies: Moved[] = []) {
+function wikilinkEdits(text: string, note: string, was: string, before: string[], now: string[], targets: Moved[]) {
+  const inCode = codeIn(text, "markdown");
+  const edits: { from: number; to: number; insert: string }[] = [];
+  for (const link of wikilinksIn(text)) {
+    if (!link.target || inCode(link.from)) continue;
+    const old = resolveWikilink(was, link.target, before);
+    // (A note not created yet stays as it's named.)
+    if (!old) continue;
+    const target = moved(old, targets) ?? old;
+    if (resolveWikilink(note, link.target, now) === target) continue;
+    const at = link.inner.indexOf(link.target);
+    const inner = link.inner.slice(0, at) + wikilinkName(note, target, now) + link.inner.slice(at + link.target.length);
+    const open = link.from + (link.embed ? 3 : 2);
+    edits.push({ from: open, to: open + link.inner.length, insert: inner });
+  }
+  return edits;
+}
+
+/**
+ * Changes the links in notes (`notes`: every note's path now) after files moved (`moves`), or
+ * were copied (`copies`). `files`: every file's path now, for wikilinks.
+ */
+export async function relink(notes: string[], moves: Moved[], copies: Moved[] = [], files: string[] = []) {
   const back = moves.map(({ from, to }) => ({ from: to, to: from }));
   const copiedBack = copies.map(({ from, to }) => ({ from: to, to: from }));
+  // The workspace's files before: where moved ones were, and without the copies.
+  const before = files.filter((path) => moved(path, copiedBack) === undefined).map((path) => moved(path, back) ?? path);
   for (const note of notes) {
     const format = noteFormat(note);
     if (!format) continue;
@@ -90,6 +122,7 @@ export async function relink(notes: string[], moves: Moved[], copies: Moved[] = 
         const insert = write(note, now ?? target, text.slice(from, to), format, quoted);
         if (insert !== text.slice(from, to)) edits.push({ from, to, insert });
       }
+      if (format === "markdown" && files.length) edits.push(...wikilinkEdits(text, note, was, copyOf ? files : before, files, targets));
       return edits;
     }).catch(() => {});
   }

@@ -20,6 +20,7 @@ import {
   forgetZoteroPapers,
   type LinkTarget,
   setLinkCopiedReporter,
+  setLinkStyle,
   setNoteLinkOpener,
   setWorkspaceNotes,
 } from "../editor/noteLinks";
@@ -269,8 +270,11 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     loadFiles();
     // Files made, renamed or deleted outside the app show up (or go) by themselves.
     const unlisten = api.onFilesChanged(() => loadFiles());
+    // In an Obsidian vault, [[ writes wikilinks.
+    api.usesWikilinks().then(setLinkStyle, () => setLinkStyle(false));
     return () => {
       unlisten.then((stop) => stop());
+      setLinkStyle(false);
     };
   }, []);
 
@@ -487,7 +491,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       );
       if (before !== note) moveNoteHistory(before, note);
     }
-    await relink(notesIn(listed), moves);
+    await relink(notesIn(listed), moves, [], filesIn(listed));
     await relinkPdfs(await pdfsWithLinks(listed), moves);
     // (Open PDFs read their links again.)
     setSaves((count) => count + 1);
@@ -535,7 +539,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       if (folder) showFolder(folder);
       if (copy) {
         const listed = await loadFiles();
-        await relink(notesIn(listed), [], [{ from: path, to: newPath }]);
+        await relink(notesIn(listed), [], [{ from: path, to: newPath }], filesIn(listed));
         await relinkPdfs(
           await pdfsWithLinks(listed),
           [],
@@ -1315,6 +1319,11 @@ const parentOf = (path: string) =>
   path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 
 /** Every note in the workspace's files. */
+/** Every file's path (in folders too). */
+function filesIn(entries: FileEntry[]): string[] {
+  return entries.flatMap((entry) => (entry.kind === "folder" ? filesIn(entry.children) : [entry.path]));
+}
+
 function notesIn(entries: FileEntry[]): string[] {
   return entries.flatMap((entry) =>
     entry.kind === "folder"

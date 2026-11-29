@@ -28,6 +28,8 @@ pub fn note_links(workspace: &Path) -> Vec<NoteLink> {
     collect_notes(&files, &mut notes);
     let mut pdfs = vec![];
     collect_pdfs(&files, &mut pdfs);
+    let mut paths = vec![];
+    collect_paths(&files, &mut paths);
     let mut found = BTreeSet::new();
     // (A notebook's links are in its text cells, written as Markdown's.)
     for notebook in pdfs.iter().filter(|path| is_notebook(path)) {
@@ -61,6 +63,14 @@ pub fn note_links(workspace: &Path) -> Vec<NoteLink> {
                 .or_else(|| resolve_file(&note, &address, markdown).filter(|file| pdfs.contains(file)));
             if let Some(target) = target {
                 if target != note {
+                    found.insert((note.clone(), target));
+                }
+            }
+        }
+        // (Obsidian's [[links]], in Markdown: to a note or a board, or a PDF or notebook.)
+        if markdown {
+            for target in wikilinks_to(&note, &text, &paths) {
+                if target != note && (is_note(&target) || target.ends_with(".canvas") || pdfs.contains(&target)) {
                     found.insert((note.clone(), target));
                 }
             }
@@ -152,6 +162,24 @@ fn notebook_text(text: &str) -> String {
         .map(source)
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// Every file's path.
+fn collect_paths(entries: &[FileEntry], paths: &mut Vec<String>) {
+    for entry in entries {
+        match entry.kind {
+            EntryKind::Folder => collect_paths(&entry.children, paths),
+            EntryKind::File => paths.push(entry.path.clone()),
+        }
+    }
+}
+
+/// Where a Markdown note's wikilinks go (see wikilinks.rs), as workspace paths.
+fn wikilinks_to(note: &str, text: &str, paths: &[String]) -> Vec<String> {
+    crate::wikilinks::wikilinks_in(text)
+        .into_iter()
+        .filter_map(|link| crate::wikilinks::wikilink_path(note, &link.target, paths))
+        .collect()
 }
 
 fn collect_notes(entries: &[FileEntry], notes: &mut Vec<String>) {
@@ -247,8 +275,11 @@ fn addresses(text: &str, markdown: bool) -> Vec<String> {
 
 /// The notes that link to a file (any file, like a PDF), maybe to a part of it.
 pub fn notes_linking_to(workspace: &Path, file: &str) -> Vec<String> {
+    let files = list_files(workspace).unwrap_or_default();
     let mut notes = vec![];
-    collect_notes(&list_files(workspace).unwrap_or_default(), &mut notes);
+    collect_notes(&files, &mut notes);
+    let mut paths = vec![];
+    collect_paths(&files, &mut paths);
     notes
         .into_iter()
         .filter(|note| is_note(note) && note != file)
@@ -258,6 +289,7 @@ pub fn notes_linking_to(workspace: &Path, file: &str) -> Vec<String> {
             links_in(&text, markdown)
                 .iter()
                 .any(|address| resolve_file(note, address, markdown).as_deref() == Some(file))
+                || (markdown && wikilinks_to(note, &text, &paths).iter().any(|target| target == file))
         })
         .collect()
 }

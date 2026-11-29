@@ -65,6 +65,8 @@ export type Span = Range & {
   display?: boolean;
   /** Style functions only: their settings, like `fill: red` in `#text(fill: red)[…]`. */
   args?: string;
+  /** Links only: an Obsidian wikilink, `[[Ideas]]`; its `args` is what's in its brackets. */
+  wiki?: boolean;
   /** Tasks only: whether it's done (`[x]`). */
   checked?: boolean;
   /** Code blocks only: whether its lines are numbered, and which lines are highlighted (from 1). */
@@ -196,6 +198,28 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
         i = close + 1;
         continue;
       }
+    }
+    // Obsidian's wikilinks: [[Ideas]], or [[Ideas|shown text]] (and embeds, ![[…]]); what's shown
+    // is the name, or the text after the |, and the rest is its markers.
+    const wiki = char === "[" || char === "!" ? /^!?\[\[([^[\]\n]+)\]\]/.exec(text.slice(i, end)) : null;
+    if (wiki) {
+      const open = i + wiki[0].indexOf("[[") + 2;
+      const close = i + wiki[0].length - 2;
+      const bar = wiki[1].search(/\\?\|/);
+      const shownFrom = bar < 0 ? open : open + bar + (wiki[1][bar] === "\\" ? 2 : 1);
+      spans.push({
+        kind: "link",
+        wiki: true,
+        args: wiki[1],
+        from: i,
+        to: i + wiki[0].length,
+        markers: [
+          { from: i, to: shownFrom },
+          { from: close, to: i + wiki[0].length },
+        ],
+      });
+      i += wiki[0].length;
+      continue;
     }
     // Markdown links: [text](address); the brackets and address are its markers.
     const link = /^\[([^\]\n]*)\]\(([^)\s]*)\)/.exec(text.slice(i, end));

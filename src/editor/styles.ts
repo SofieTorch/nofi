@@ -190,6 +190,8 @@ export function setOption(
   if (format === "markdown") {
     if (option !== "link") return null;
     const span = find((s) => s.kind === "link");
+    // (A wikilink given an address becomes a Markdown link, showing the same text.)
+    if (span?.wiki && value !== null) return wikilinkToLink(span, value, selection);
     if (span) return value === null ? removeSpan(span, selection) : replaceClosing(span, `](${value})`, selection);
     return value === null ? null : wrap(text, selection, "[", `](${value})`);
   }
@@ -287,6 +289,20 @@ function replaceClosing(span: Span, closing: string, selection: Range): StyleEdi
   const moved = (at: number) => (at >= old.to ? at + shift : at);
   return {
     changes: [{ from: old.from, to: old.to, insert: closing }],
+    selection: { from: moved(selection.from), to: moved(selection.to) },
+  };
+}
+
+/** A wikilink, `[[Ideas|shown]]`, as a Markdown link to an address, `[shown](address)`. */
+function wikilinkToLink(span: Span, address: string, selection: Range): StyleEdit {
+  const [open, close] = span.markers;
+  const shift = 1 - (open.to - open.from);
+  const moved = (at: number) => (at <= open.from ? at : at <= open.to ? open.from + 1 : at <= close.from ? at + shift : close.from + shift);
+  return {
+    changes: [
+      { from: open.from, to: open.to, insert: "[" },
+      { from: close.from, to: close.to, insert: `](${address})` },
+    ],
     selection: { from: moved(selection.from), to: moved(selection.to) },
   };
 }

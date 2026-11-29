@@ -149,6 +149,42 @@ const theme = EditorView.theme({
   ".cm-line.cm-paragraph-start": { paddingTop: "0.45em" },
 });
 
+/**
+ * Home and End (⌘← and ⌘→ on a Mac), with Shift to select: to the start or end of the line as it's
+ * shown, as CodeMirror does, but never off the cursor's own line. (The browser says where the
+ * shown line's edge is; next to a hidden blank line, WebKit can answer with the line below.)
+ */
+function toLineEdge(forward: boolean, extend: boolean) {
+  return (view: EditorView) => {
+    const { state } = view;
+    const ranges = state.selection.ranges.map((range) => {
+      const line = state.doc.lineAt(range.head);
+      let moved = view.moveToLineBoundary(range, forward);
+      // (Already at the shown line's edge: on to the whole line's.)
+      if (moved.head === range.head && moved.head !== (forward ? line.to : line.from)) moved = view.moveToLineBoundary(range, forward, false);
+      const onLine = forward ? moved.head >= range.head && moved.head <= line.to : moved.head <= range.head && moved.head >= line.from;
+      let head = onLine ? moved.head : forward ? line.to : line.from;
+      // (Back to the line's start: after its indentation first.)
+      if (!forward && head === line.from) {
+        const space = /^\s*/.exec(line.text)![0].length;
+        if (space && space < line.length && range.head !== line.from + space) head = line.from + space;
+      }
+      return extend ? EditorSelection.range(range.anchor, head) : EditorSelection.cursor(head, forward ? -1 : 1);
+    });
+    view.dispatch({ selection: EditorSelection.create(ranges, state.selection.mainIndex), scrollIntoView: true, userEvent: "select" });
+    return true;
+  };
+}
+
+const lineEdges = Prec.high(
+  keymap.of([
+    { key: "Home", run: toLineEdge(false, false), shift: toLineEdge(false, true) },
+    { key: "End", run: toLineEdge(true, false), shift: toLineEdge(true, true) },
+    { mac: "Cmd-ArrowLeft", run: toLineEdge(false, false), shift: toLineEdge(false, true), preventDefault: true },
+    { mac: "Cmd-ArrowRight", run: toLineEdge(true, false), shift: toLineEdge(true, true), preventDefault: true },
+  ]),
+);
+
 export function paragraphs(format: Format) {
   const breaks = StateField.define<Breaks>({
     create: (state) => findBreaks(state.doc, format),
@@ -197,6 +233,7 @@ export function paragraphs(format: Format) {
     snapCursor,
     clickPastEnd,
     theme,
+    lineEdges,
     Prec.high(
       keymap.of([
         { key: "Enter", run: newParagraph(format) },

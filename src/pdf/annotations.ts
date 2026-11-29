@@ -19,7 +19,8 @@ import * as api from "../api";
 import { newId, type Part, readPart, writePart } from "../board/board";
 import { findBlocks } from "../editor/blocks";
 import { findFormatting, type Format, noteFormat } from "../editor/formatting";
-import { appendToNote, editNote, isOpenInEditor, partOf, quotedAddress, relativePath, resolvePath, textOf, typstText } from "../editor/noteLinks";
+import { appendToNote, editNote, isOpenInEditor, linkedPath, partOf, quotedAddress, relativePath, resolvePath, textOf, typstText } from "../editor/noteLinks";
+import { parseWikilink } from "../editor/wikilinks";
 import { findPropertiesBlock } from "../editor/properties";
 import type { PdfInfo } from "../workspace/pdf";
 import type { Choice } from "./NotePicker";
@@ -172,9 +173,8 @@ export async function moveCitedSpot(pdf: string, page: number, from: { x: number
       const edits: { from: number; to: number; insert: string }[] = [];
       for (const span of findFormatting(text, format)) {
         if (span.kind !== "link") continue;
-        const address = addressOf(span.args, format);
-        if (!address || resolvePath(path, address, format === "markdown") !== pdf) continue;
-        const fragment = partOf(address, format === "markdown");
+        const fragment = partLinkedTo(path, span, format, pdf);
+        if (fragment === null) continue;
         const part = readPart(fragment ? `#${fragment}` : "");
         if (part.page !== page || part.point?.x !== from.x || part.point?.y !== from.y) continue;
         // (The point as written in the link: replaced where it is.)
@@ -223,6 +223,13 @@ type Note = { path: string; text: string; source: boolean };
 
 /** A link's address, if a formatting span is a link. */
 const addressOf = (args: string | undefined, format: Format) => (format === "markdown" ? (args ?? null) : quotedAddress(args));
+
+/** A link's part (what follows the #), when it goes to `file`; null when it goes elsewhere. Wikilinks too. */
+function partLinkedTo(note: string, span: { args?: string; wiki?: boolean }, format: Format, file: string) {
+  if (linkedPath(note, span, format) !== file) return null;
+  if (span.wiki) return parseWikilink(span.args ?? "").part ?? "";
+  return partOf(addressOf(span.args, format) ?? "", format === "markdown") ?? "";
+}
 
 /**
  * The start of a note as plain text, for a preview (without its properties, and headings without
@@ -294,6 +301,8 @@ export function plain(text: string, format: Format) {
       .trim();
   }
   return text
+    // (A wikilink shows its text after the |, or its name.)
+    .replace(/!?\[\[([^[\]\n|]*?)(?:\\?\|([^[\]\n]*))?\]\]/g, (_all, name: string, shown?: string) => shown ?? name)
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^>\s?/gm, "")
     .replace(/[*_`]/g, "")
@@ -310,9 +319,8 @@ export function findCitations(pdf: string, notes: Note[]): Citation[] {
     const blocks = findBlocks(note.text, format);
     for (const span of findFormatting(note.text, format)) {
       if (span.kind !== "link") continue;
-      const address = addressOf(span.args, format);
-      if (!address || resolvePath(note.path, address, format === "markdown") !== pdf) continue;
-      const fragment = partOf(address, format === "markdown");
+      const fragment = partLinkedTo(note.path, span, format, pdf);
+      if (fragment === null) continue;
       const part = readPart(fragment ? `#${fragment}` : "");
       if (!part.page || (part.quote === undefined && !part.point && !part.area)) continue;
       const paragraph = blocks.find((b) => b.from <= span.from && span.from <= b.to);

@@ -320,6 +320,11 @@ export function notesLinkingTo(path: string): Promise<string[]> {
   return invoke("notes_linking_to", { path });
 }
 
+/** Whether [[ writes Obsidian's wikilinks in this workspace (an Obsidian vault), or Markdown links. */
+export function usesWikilinks(): Promise<boolean> {
+  return invoke("uses_wikilinks");
+}
+
 /** Creates an empty board (whiteboard), `Untitled.canvas`, and returns its path. */
 export function createBoard(): Promise<string> {
   return invoke("create_board");

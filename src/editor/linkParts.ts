@@ -145,7 +145,8 @@ export function findPart(text: string, format: Format, anchor: string): Range | 
       const found = new RegExp(`\\s\\^${id}[ \\t]*$`, "m").exec(text);
       return found ? blockAt(found.index) : null;
     }
-    const heading = markdownAnchors(text).find((a) => a.anchor === anchor.toLowerCase());
+    // (By its anchor, or by its text, as Obsidian's links name it.)
+    const heading = markdownAnchors(text).find((a) => a.anchor === anchor.toLowerCase() || a.anchor === markdownSlug(anchor));
     return heading ? { from: heading.part.from, to: heading.part.to } : null;
   }
   for (const m of text.matchAll(LABEL)) {

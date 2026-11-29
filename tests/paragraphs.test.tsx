@@ -3,10 +3,11 @@
 // line, a little apart, and the cursor goes over the hidden line as if it weren't there.
 // Shift+Enter is a line break within the paragraph. Lists and code blocks keep their own Enter.
 
+import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../src/api";
 import App from "../src/App";
 import { file, setUpFakeBackend } from "./support/fake-backend";
@@ -239,5 +240,39 @@ describe.each(["Paper.typ", "Todo.md"])("Paragraphs in %s", (name) => {
 
     const lines = [...editor.querySelectorAll(".cm-line.cm-codeblock")].map((line) => line.textContent?.replace(/^\d+/, ""));
     expect(lines).toContain("");
+  });
+});
+
+// Going to a line's start or end (Home and End; ⌘← and ⌘→ on a Mac), with Shift to select: the
+// browser says where the line's edge is, and next to a hidden blank line a browser can answer with
+// the line below (WebKit, which the app runs in, did). The edge is always on the cursor's own line.
+describe("A line's start and end", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const LINE = "Some text before.\n\n[26-11-25](26-11-25.typ)\n\n";
+  const lineEnd = LINE.indexOf(".typ)") + 5;
+  const lineStart = LINE.indexOf("[26");
+
+  it("selecting to the start of the line stays on the line, even when the browser places it on the line below", async () => {
+    notes["Todo.md"] = LINE;
+    const { view } = await openNote("Todo.md");
+    cursorAt(view, lineEnd);
+    vi.spyOn(EditorView.prototype, "moveToLineBoundary").mockImplementation(function (this: EditorView) {
+      return EditorSelection.cursor(this.state.doc.length);
+    });
+
+    await userEvent.keyboard("{Shift>}{Home}{/Shift}");
+
+    expect(view.state.selection.main).toMatchObject({ anchor: lineEnd, head: lineStart });
+  });
+
+  it("going to the end of the line stays on the line too", async () => {
+    notes["Todo.md"] = LINE;
+    const { view } = await openNote("Todo.md");
+    cursorAt(view, lineStart);
+    vi.spyOn(EditorView.prototype, "moveToLineBoundary").mockImplementation(() => EditorSelection.cursor(0));
+
+    await userEvent.keyboard("{End}");
+
+    expect(head(view)).toBe(lineEnd);
   });
 });

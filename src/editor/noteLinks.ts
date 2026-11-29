@@ -24,6 +24,7 @@ import { openPdf } from "../workspace/pdf";
 import { findFormatting, type Format, noteFormat, type Range } from "./formatting";
 import { CARD_TYPE, type Dragged, writePart } from "../board/board";
 import { anchorFor, findPart, type Part, partMarks, partsOf } from "./linkParts";
+import { parseWikilink, wikilinkCode, wikilinkName, wikilinkPath } from "./wikilinks";
 
 /** The note an editor shows (its path in the workspace): links start from its folder. */
 export const notePath = Facet.define<string, string>({ combine: (paths) => paths[0] ?? "" });
@@ -36,6 +37,12 @@ let workspaceFiles: string[] = [];
 export type LinkTarget = { path: string; part?: string } | { url: string };
 /** Follows a link (in a new pane, for ⌘-click). */
 let openLink: ((target: LinkTarget, newPane: boolean) => void) | null = null;
+
+/** Whether [[ writes Obsidian's wikilinks in Markdown notes (in an Obsidian vault), or Markdown links. */
+let writesWikilinks = false;
+export function setLinkStyle(wikilinks: boolean) {
+  writesWikilinks = wikilinks;
+}
 
 export function setWorkspaceNotes(entries: FileEntry[]) {
   const files: string[] = [];
@@ -70,6 +77,8 @@ export function registerNoteEditor(path: string, view: EditorView) {
 
 /** The workspace's notes (their paths). */
 export const workspaceNotes = () => workspaceFiles.filter((path) => noteFormat(path));
+/** Every file in the workspace (for wikilinks, which name a file wherever it is). */
+export const workspaceFilePaths = () => workspaceFiles;
 /** The workspace's PDFs (paths). */
 export const workspacePdfs = () => workspaceFiles.filter((path) => /\.pdf$/i.test(path));
 export const workspaceImages = () => workspaceFiles.filter((path) => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(path));
@@ -233,6 +242,10 @@ const markdownText = (text: string) => text.replace(/[\\[\]*_`]/g, (char) => `\\
 
 /** A link to a file (`target`, a workspace path; maybe a `part` of it) from a note, showing the file's name. */
 export function linkCode(from: string, target: string, format: Format, part?: string, label?: string) {
+  // (In an Obsidian vault: `[[Ideas]]`. A Zotero paper's link stays a Markdown link, showing its title.)
+  if (format === "markdown" && writesWikilinks && !target.startsWith("zotero:")) {
+    return wikilinkCode(wikilinkName(from, target, workspaceFiles), part, label);
+  }
   const address = relativePath(from, target);
   // (Underscores, common in file names, show as spaces.)
   const name = label ?? (stemOf(target).replace(/_+/g, " ").trim() || stemOf(target));
@@ -346,7 +359,9 @@ function placeholderLinks(format: Format) {
           // (What follows a # is the part of the file.)
           const [name, part] = (now?.name ?? "").split(/#(.*)/s).map((piece) => piece?.trim());
           const from = view.state.facet(notePath);
-          const code = now && name ? linkCode(from, noteNamed(from, name, format), format, part || undefined) : null;
+          // (In an Obsidian vault, what's typed is a wikilink already: only its brackets are closed.)
+          const wiki = format === "markdown" && writesWikilinks;
+          const code = !now || !name ? null : wiki ? `[[${now.name}]]` : linkCode(from, noteNamed(from, name, format), format, part || undefined);
           view.dispatch({
             ...(code && now ? { changes: { from: start, to: now.end, insert: code } } : {}),
             effects: forgetPending.of(null),
@@ -538,6 +553,10 @@ function linkToPart(
     const { anchor, change } = anchorFor(now, format, here);
     return write(view, end, anchor, change);
   }
+  // (A wikilink names a heading by its text, as Obsidian does.)
+  if (format === "markdown" && part.kind === "heading" && writesWikilinks && noteFormat(view.state.facet(notePath)) === "markdown") {
+    return write(view, end, part.shown);
+  }
   const { anchor, change } = anchorFor(seen, format, part);
   write(view, end, anchor);
   if (change) addMark(target, seen, part, change);
@@ -675,15 +694,36 @@ function linkAt(view: EditorView, element: EventTarget | null, format: Format) {
   if (!span) {
     // (An address written out: it goes there.)
     const written = addressAt(view, pos);
-    return written ? { element: link, span: { from: written.from, to: written.to }, label: undefined, address: written.address } : null;
+    return written ? { element: link, span: { from: written.from, to: written.to }, label: undefined, address: written.address, wiki: false } : null;
   }
   const label = format === "typst" ? /^\s*<([\w:.-]+)>/.exec(span.args ?? "")?.[1] : undefined;
   const address = format === "markdown" ? (span.args ?? null) : quotedAddress(span.args);
-  return { element: link, span, label, address };
+  return { element: link, span, label, address, wiki: !!span.wiki };
+}
+
+/** Where a wikilink goes (what's in its brackets): a file, a part of one, or a part of this note. */
+export function wikilinkTarget(note: string, inner: string): LinkTarget | null {
+  const { target, part } = parseWikilink(inner);
+  const path = target ? wikilinkPath(note, target, workspaceFiles) : note;
+  if (!path) return null;
+  // (`#A#B`, a heading under a heading: the last one.)
+  const last = part?.split("#").filter(Boolean).pop();
+  return last ? { path, part: last } : { path };
+}
+
+/** The file a link (a span of a note's formatting) goes to, as a workspace path; null if it's not a file. */
+export function linkedPath(note: string, span: { args?: string; wiki?: boolean }, format: Format) {
+  if (span.wiki) {
+    const target = wikilinkTarget(note, span.args ?? "");
+    return target && "path" in target ? target.path : null;
+  }
+  const address = format === "markdown" ? span.args : quotedAddress(span.args);
+  return address ? resolvePath(note, address, format === "markdown") : null;
 }
 
 /** Where an address in a note goes. */
-function targetOf(view: EditorView, address: string, format: Format): LinkTarget | null {
+function targetOf(view: EditorView, address: string, format: Format, wiki = false): LinkTarget | null {
+  if (wiki) return wikilinkTarget(view.state.facet(notePath), address);
   if (/^(https?:|mailto:)/i.test(address)) return { url: address };
   const decode = format === "markdown";
   const path = resolvePath(view.state.facet(notePath), address, decode);
@@ -769,7 +809,7 @@ function followClicks(format: Format) {
       }
 
       if (!link.address || !openLink) return false;
-      const target = targetOf(view, link.address, format);
+      const target = targetOf(view, link.address, format, link.wiki);
       if (!target) return false;
       event.preventDefault();
       openLink(target, newPane);
@@ -778,7 +818,7 @@ function followClicks(format: Format) {
     mouseover(event, view) {
       const link = linkAt(view, event.target, format);
       if (!link?.address || link.element === hovered) return false;
-      const target = targetOf(view, link.address, format);
+      const target = targetOf(view, link.address, format, link.wiki);
       if (!target) return false;
       const element = link.element;
       hovered = element;

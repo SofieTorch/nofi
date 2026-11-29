@@ -3,17 +3,20 @@
 // folder: `#image("assets/…")` in Typst, `![](assets/…)` in Markdown. The picture is shown in place
 // of that line (the code shows while the cursor is on it), and dragging its left or right edge
 // resizes it: `width: 60%` of the note's width in Typst, `![|300](…)` in pixels in Markdown (like
-// Obsidian).
+// Obsidian). Obsidian's embeds show the same way: `![[diagram.png]]`, `![[diagram.png|300]]`.
 
 import { type EditorState, type Range, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
 import * as api from "../api";
-import type { Format } from "./formatting";
-import { notePath, relativePath, resolvePath } from "./noteLinks";
+import { type Format, noteFormat } from "./formatting";
+import { notePath, relativePath, resolvePath, workspaceFilePaths } from "./noteLinks";
+import { wikilinkPath } from "./wikilinks";
 
 const TYPST_IMAGE = /^#image\(\s*"((?:[^"\\]|\\.)*)"\s*(?:,\s*width:\s*([\d.]+)%\s*)?\)\s*$/;
 /** `![alt](address)`, or `![alt|300](…)`; the address can be in <>, and have a title after it (as Markdown allows). */
 const MARKDOWN_IMAGE = /^ {0,3}!\[([^\]|]*)(?:\|(\d+))?\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)\s*$/;
+/** Obsidian's embed of a picture: `![[diagram.png]]`, or `![[diagram.png|300]]` (pixels). */
+const WIKI_IMAGE = /^ {0,3}!\[\[([^[\]\n|#]+\.(?:png|jpe?g|gif|webp|svg|bmp|avif))(?:\|(\d+))?\]\]\s*$/i;
 const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 
 /** Says why an image couldn't be added (shown by the app). */
@@ -31,6 +34,8 @@ type LineImage = {
   path: string | null;
   width: number | null;
   alt: string;
+  /** Written as Obsidian's embed, `![[…]]`. */
+  wiki?: boolean;
 };
 
 function imageOn(text: string, from: number, note: string, format: Format): LineImage | null {
@@ -40,9 +45,18 @@ function imageOn(text: string, from: number, note: string, format: Format): Line
     const address = found[1].replace(/\\(.)/g, "$1");
     return { from, to: from + text.length, address, path: resolvePath(note, address, false), width: found[2] ? Number(found[2]) : null, alt: "" };
   }
+  const wiki = WIKI_IMAGE.exec(text);
+  if (wiki) {
+    const address = wiki[1].trim();
+    const path = wikilinkPath(note, address, workspaceFilePaths());
+    return { from, to: from + text.length, address, path, width: wiki[2] ? Number(wiki[2]) : null, alt: "", wiki: true };
+  }
   const found = MARKDOWN_IMAGE.exec(text);
   if (!found) return null;
   const address = found[3] ?? found[4];
+  const path = resolvePath(note, address, true);
+  // (A note, `![Ideas](Ideas.md)`, is Obsidian's embed of it: shown by embeds.ts.)
+  if (path && noteFormat(path)) return null;
   return { from, to: from + text.length, address, path: resolvePath(note, address, true), width: found[2] ? Number(found[2]) : null, alt: found[1] };
 }
 
@@ -52,6 +66,7 @@ function imageCode(image: LineImage, format: Format, width: number | null) {
     const quoted = `"${image.address.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
     return width === null ? `#image(${quoted})` : `#image(${quoted}, width: ${width}%)`;
   }
+  if (image.wiki) return `![[${image.address}${width === null ? "" : `|${width}`}]]`;
   return `![${image.alt}${width === null ? "" : `|${width}`}](${image.address})`;
 }
 
@@ -86,7 +101,8 @@ class ImageWidget extends WidgetType {
       other.image.path === this.image.path &&
       other.image.address === this.image.address &&
       other.image.width === this.image.width &&
-      other.image.alt === this.image.alt
+      other.image.alt === this.image.alt &&
+      other.image.wiki === this.image.wiki
     );
   }
 
