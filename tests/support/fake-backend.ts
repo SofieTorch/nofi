@@ -10,6 +10,7 @@ import { forgetSlashCommands } from "../../src/editor/slashMenu";
 import { forgetZoteroPapers } from "../../src/editor/noteLinks";
 import { forgetPdfPlaces } from "../../src/workspace/PdfView";
 import { forgetTableReads } from "../../src/editor/TableGrid";
+import { forgetPlaces } from "../../src/workspace/navigation";
 
 let menuHandlers: ((action: api.MenuAction) => void)[] = [];
 let fileHandlers: (() => void)[] = [];
@@ -25,6 +26,7 @@ export function setUpFakeBackend() {
   forgetFonts();
   forgetTableReads();
   forgetPictures();
+  forgetPlaces();
   menuHandlers = [];
   fileHandlers = [];
   zoteroHandlers = [];

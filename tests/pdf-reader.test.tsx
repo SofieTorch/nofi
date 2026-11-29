@@ -865,24 +865,27 @@ describe("Going back", () => {
   }
 
   it("there's no Back arrow until you've gone somewhere", async () => {
-    const { toolbar, spy } = await readingWithALink();
+    const { spy } = await readingWithALink();
     try {
-      expect(within(toolbar).queryByRole("button", { name: /^Back/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Back/ })).not.toBeInTheDocument();
     } finally {
       spy.mockRestore();
     }
   });
 
   it("after following a link, Back goes to exactly where you were", async () => {
-    const { toolbar, scroller, spy } = await readingWithALink();
+    const { scroller, spy } = await readingWithALink();
     try {
       await userEvent.click(await screen.findByRole("link", { name: "Page 2" }));
       expect(scroller.scrollTop).toBe(800 + 400 - 12);
 
-      await userEvent.click(within(toolbar).getByRole("button", { name: "Back to page 1" }));
+      await userEvent.click(screen.getByRole("button", { name: "Back to page 1" }));
 
       expect(scroller.scrollTop).toBe(200);
-      expect(within(toolbar).queryByRole("button", { name: /^Back/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Back/ })).toBeDisabled();
+
+      await userEvent.click(screen.getByRole("button", { name: "Forward to page 2" }));
+      expect(scroller.scrollTop).toBe(800 + 400 - 12);
     } finally {
       spy.mockRestore();
     }
@@ -896,9 +899,9 @@ describe("Going back", () => {
       await userEvent.click(box);
       await userEvent.keyboard("{Control>}a{/Control}3{Enter}");
 
-      await userEvent.click(within(toolbar).getByRole("button", { name: "Back to page 2" }));
+      await userEvent.click(screen.getByRole("button", { name: "Back to page 2" }));
       expect(scroller.scrollTop).toBe(800 + 400 - 12);
-      await userEvent.click(within(toolbar).getByRole("button", { name: "Back to page 1" }));
+      await userEvent.click(screen.getByRole("button", { name: "Back to page 1" }));
       expect(scroller.scrollTop).toBe(200);
     } finally {
       spy.mockRestore();
@@ -932,7 +935,7 @@ describe("Going back", () => {
         return { top, bottom: top + 1000, left: 0, right: 750, width: 750, height: 1000 } as DOMRect;
       });
 
-      await userEvent.click(within(toolbar).getByRole("button", { name: "Back to page 1" }));
+      await userEvent.click(screen.getByRole("button", { name: "Back to page 1" }));
 
       // 200 down page 1 at 100% is 250 at 125%.
       expect(scroller.scrollTop).toBe(250);

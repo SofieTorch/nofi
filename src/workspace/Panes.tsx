@@ -1,9 +1,10 @@
-import { mdiClose, mdiCloseBoxMultipleOutline } from "@mdi/js";
+import { mdiArrowLeft, mdiArrowRight, mdiClose, mdiCloseBoxMultipleOutline } from "@mdi/js";
 import { Icon } from "@mdi/react";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { IconButton } from "../ui/IconButton";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { isMac } from "../ui/platform";
+import { type SwipeDirection, useSwipe } from "../ui/swipe";
 import {
   closeGroup,
   type Drop,
@@ -44,6 +45,11 @@ type Props = {
    * window's buttons (on a Mac) when nothing else is under them.
    */
   roomForWindowButtons?: boolean;
+  /**
+   * Going back and forward in a pane: where Back and Forward go (said as "Intro.typ", "page 3"),
+   * if anywhere, and going there.
+   */
+  navigation?: (group: Group) => { back?: string; forward?: string; go: (direction: SwipeDirection) => void };
 };
 
 /** Whether a pane is at the window's top left (where the window's buttons are). */
@@ -150,7 +156,24 @@ function SplitView({ split: node, topLeft, ...props }: Props & Place & { split: 
   );
 }
 
-function GroupView({ group, layout, onChange, content, empty, label, title, tabMenu, topLeft }: Props & Place & { group: Group }) {
+/** Back or Forward, at the left of a pane's tabs: a small arrow, where it goes in its tooltip. */
+function StepButton({ direction, to, onClick }: { direction: SwipeDirection; to?: string; onClick: () => void }) {
+  const name = direction === "back" ? "Back" : "Forward";
+  const label = to ? `${name} to ${to}` : name;
+  return (
+    <button
+      onClick={onClick}
+      disabled={!to}
+      aria-label={label}
+      title={label}
+      className="flex h-6 w-5 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:text-neutral-800 disabled:text-neutral-200"
+    >
+      <Icon path={direction === "back" ? mdiArrowLeft : mdiArrowRight} size="14px" />
+    </button>
+  );
+}
+
+function GroupView({ group, layout, onChange, content, empty, label, title, tabMenu, topLeft, navigation }: Props & Place & { group: Group }) {
   /** A tab's right-click menu: for which tab, and where. */
   const [menu, setMenu] = useState<{ tab: Tab; index: number; at: { x: number; y: number } }>();
   const active = layout.active === group.id;
@@ -159,6 +182,14 @@ function GroupView({ group, layout, onChange, content, empty, label, title, tabM
   const [dropAt, setDropAt] = useState<Side | "middle" | null>(null);
   const [beforeTab, setBeforeTab] = useState<number | null>(null);
   const tab = group.tabs[group.active];
+  // Back and Forward: the arrows, a two-finger swipe sideways, the mouse's buttons.
+  const steps = navigation?.(group);
+  const can = (direction: SwipeDirection) => !!steps?.[direction];
+  const [pull, setPull] = useState<{ direction: SwipeDirection; amount: number } | null>(null);
+  useSwipe(panel, {
+    onSwipe: (direction) => can(direction) && steps?.go(direction),
+    onPull: (direction, amount) => setPull(amount && can(direction) ? { direction, amount } : null),
+  });
 
   const drop = (to: Drop) => {
     const from = dragging;
@@ -198,6 +229,13 @@ function GroupView({ group, layout, onChange, content, empty, label, title, tabM
           active ? "" : "opacity-80"
         }`}
       >
+        {steps && (steps.back || steps.forward) && (
+          // (Small and quiet: Forward only once you've gone back.)
+          <div className="flex shrink-0 items-center">
+            <StepButton direction="back" to={steps.back} onClick={() => steps.go("back")} />
+            {steps.forward && <StepButton direction="forward" to={steps.forward} onClick={() => steps.go("forward")} />}
+          </div>
+        )}
         <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto">
           {group.tabs.map((t, i) => {
             const name = label(t);
@@ -294,10 +332,30 @@ function GroupView({ group, layout, onChange, content, empty, label, title, tabM
           if (side === "middle" && takesDrops(tab) && dragging && "note" in dragging) return;
           drop(side === "middle" ? { group: group.id, index: group.tabs.length } : { group: group.id, side });
         }}
+        // (The mouse's back and forward buttons.)
+        onMouseUp={(event) => {
+          const direction = event.button === 3 ? "back" : event.button === 4 ? "forward" : null;
+          if (direction && can(direction)) steps?.go(direction);
+        }}
         // (A layer of its own: nothing in a note or PDF, like a PDF's note marks, can go over the floating sidebar.)
         className="relative isolate min-h-0 flex-1"
       >
         {tab ? content(tab, group) : empty}
+        {pull && (
+          // (Swiping: an arrow comes in from the side it goes to, until it goes.)
+          <div
+            aria-hidden
+            className={`pointer-events-none absolute top-1/2 z-20 flex size-9 items-center justify-center rounded-full bg-white text-neutral-600 shadow-[0_1px_6px_rgba(0,0,0,0.18)] ${
+              pull.direction === "back" ? "left-2" : "right-2"
+            }`}
+            style={{
+              opacity: pull.amount,
+              transform: `translate(${(pull.direction === "back" ? -1 : 1) * (1 - pull.amount) * 24}px, -50%) scale(${0.7 + pull.amount * 0.3})`,
+            }}
+          >
+            <Icon path={pull.direction === "back" ? mdiArrowLeft : mdiArrowRight} size="18px" />
+          </div>
+        )}
         {dropAt && (
           <div
             className={`pointer-events-none absolute rounded-md bg-sky-500/10 ring-1 ring-sky-400/50 ${

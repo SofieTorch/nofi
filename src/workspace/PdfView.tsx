@@ -1,5 +1,4 @@
 import {
-  mdiArrowLeft,
   mdiMagnifyMinusOutline,
   mdiMagnifyPlusOutline,
   mdiArrowExpandHorizontal,
@@ -57,6 +56,7 @@ import { sidebarRight } from "../ui/icons";
 import { Menu } from "../ui/Menu";
 import { findPaper, zoteroPath } from "../explorer/Library";
 import { layerFindText, type Region } from "./pdfText";
+import { jumpedFrom, placeReady, registerPlace, rememberPlace } from "./navigation";
 import { type OutlineItem, openPdf, type PdfDocument, type PdfInfo, type PdfLink, type PdfPage } from "./pdf";
 
 type Zoom = "fit" | number;
@@ -632,29 +632,37 @@ export function PdfView({
   }
 
   /**
-   * Where you were before each time you went somewhere (by a link, the contents or a page
-   * number): a page, and how far into it (in its points, so it's the same place at any zoom).
+   * Where you are: a page, and how far into it (in its points, so it's the same place at any zoom).
+   * Going somewhere (by a link, the contents or a page number), it's a step back in the pane (see
+   * navigation.ts): Back comes here again.
    */
-  const [trail, setTrail] = useState<{ page: number; into: number }[]>([]);
-  /** Notes where you are, before going somewhere. */
-  function leaving() {
+  function here() {
     const box = scroller.current;
     const page = pageInView();
     const element = pageBoxes.current.get(page);
-    if (!box || !element) return;
-    const into = (box.getBoundingClientRect().top - element.getBoundingClientRect().top) / scale;
-    setTrail((current) => [...current, { page, into }]);
+    if (!box || !element || !document) return undefined;
+    return { page, into: (box.getBoundingClientRect().top - element.getBoundingClientRect().top) / scale };
   }
-  /** Back to where you were before the last place you went to. */
-  function goBack() {
-    const spot = trail[trail.length - 1];
+  /** Notes where you are, before going somewhere. */
+  function leaving() {
+    const at = here();
+    if (at) jumpedFrom(path, at);
+  }
+  /** Goes to a place (as `here` says it): whether it could (its page is there). */
+  function goToSpot(spot: { page: number; into: number }) {
     const box = scroller.current;
-    const element = spot && pageBoxes.current.get(spot.page);
-    if (!spot || !box || !element) return;
-    setTrail((current) => current.slice(0, -1));
+    const element = pageBoxes.current.get(spot.page);
+    if (!box || !element || !document) return false;
     box.scrollTop = element.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + spot.into * scale;
     setCurrent(spot.page);
+    return true;
   }
+  const placeView = useRef({ get: here, set: goToSpot });
+  placeView.current = { get: here, set: goToSpot };
+  useLayoutEffect(
+    () => registerPlace(path, { get: () => placeView.current.get(), set: (at) => placeView.current.set(at as { page: number; into: number }) }),
+    [path],
+  );
 
   /** Opens the find bar, with the text selected on the pages (or what was found last). */
   function openFind(query?: string) {
@@ -924,9 +932,11 @@ export function PdfView({
   useEffect(remember, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
   // Back where it was, once its pages are there.
   useLayoutEffect(() => {
+    // (Unless it's gone back to: then where you were then.)
+    if (!document || placeReady(path)) return;
     const place = places.get(path);
     const box = scroller.current;
-    if (!document || !place || !box) return;
+    if (!place || !box) return;
     box.scrollTop = place.top;
     box.scrollLeft = place.left;
   }, [document]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1088,7 +1098,6 @@ export function PdfView({
       ref={reader}
       data-pdf-reader
       className="flex h-full flex-col"
-      // ⌘[ (Alt+← elsewhere) or the mouse's back button: back to where you were.
       onKeyDown={(event) => {
         // ⌘F (Ctrl+F elsewhere): find in the PDF; Esc closes it.
         if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "f" && !event.shiftKey) {
@@ -1101,13 +1110,6 @@ export function PdfView({
           closeFind();
           return;
         }
-        const back = ((event.metaKey || event.ctrlKey) && event.key === "[") || (event.altKey && event.key === "ArrowLeft");
-        if (!back || !trail.length || (event.target as Element).closest?.("input, textarea, [contenteditable]")) return;
-        event.preventDefault();
-        goBack();
-      }}
-      onMouseUp={(event) => {
-        if (event.button === 3 && trail.length) goBack();
       }}
     >
       <div role="toolbar" aria-label="PDF" className="flex h-7 shrink-0 items-center gap-px border-b border-neutral-100 px-2 text-[11px] text-neutral-500">
@@ -1121,9 +1123,6 @@ export function PdfView({
               setShowContents(!showContents);
             }}
           />
-        )}
-        {trail.length > 0 && (
-          <IconButton small icon={mdiArrowLeft} label={`Back to page ${trail[trail.length - 1].page}`} onClick={goBack} />
         )}
         {document && (
           <PageBox
@@ -1218,6 +1217,7 @@ export function PdfView({
         onScroll={() => {
           remember();
           notePlace();
+          rememberPlace(path, here());
           setCurrent(pageInView());
           // (Only the contents need it: otherwise the reader isn't drawn again for every bit of scrolling.)
           if (showContents) setScrolled(scroller.current?.scrollTop ?? 0);

@@ -1,5 +1,5 @@
 import { EditorView } from "@codemirror/view";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as api from "../api";
 import type { Autosave } from "./autosave";
 import { noteFormat } from "./formatting";
@@ -8,6 +8,7 @@ import { goToPart } from "./noteLinks";
 import { NoteEditor } from "./NoteEditor";
 import { NoPages, PagesPane } from "./PagesPane";
 import { useScrollSync } from "./scrollSync";
+import { placeReady, registerPlace, rememberPlace } from "../workspace/navigation";
 
 /** How much of the width the note takes beside its pages (the rest is theirs), remembered. */
 const SHARE_KEY = "marginalia.pagesShare";
@@ -168,6 +169,25 @@ export function NotePane({ path, autosave, showPages, showCode = false, onHidePa
     return () => cancelAnimationFrame(frame);
   }, [goTo, state.status, format, path]);
 
+  // Where you are in the note, for going back to it (see workspace/navigation.ts): how far it's scrolled.
+  const ready = state.status === "ready";
+  useLayoutEffect(() => {
+    if (!ready) return;
+    return registerPlace(path, {
+      get: () => (editorScroller.current ? { top: editorScroller.current.scrollTop } : undefined),
+      set: (at) => {
+        const box = editorScroller.current;
+        if (!box || !view.current) return false;
+        box.scrollTop = (at as { top: number }).top;
+        return true;
+      },
+    });
+  }, [ready, path]);
+  // (Once the editor is there: it's made after this pane.)
+  useEffect(() => {
+    if (ready) placeReady(path);
+  }, [ready, path]);
+
   if (state.status === "failed") {
     return (
       <p role="alert" className="p-6 text-sm text-red-600">
@@ -212,6 +232,7 @@ export function NotePane({ path, autosave, showPages, showCode = false, onHidePa
     <div ref={split} className="flex h-full">
       <div
         ref={editorScroller}
+        onScroll={(event) => rememberPlace(path, { top: event.currentTarget.scrollTop })}
         style={showPages ? { flexGrow: share, flexShrink: 1, flexBasis: 0 } : undefined}
         className={`note-column relative h-full min-w-0 overflow-auto ${showPages ? "" : "flex-1"}`}
       >
