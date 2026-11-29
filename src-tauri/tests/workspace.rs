@@ -391,3 +391,37 @@ mod sidebar_sizes {
         assert!(!editor_settings(&settings_in(&dir)).block_handles);
     }
 }
+
+/// Where Zotero's data is: found on its own, unless a folder is chosen in the settings.
+mod zotero_folder {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn none_is_chosen_at_first() {
+        let dir = TempDir::new().unwrap();
+
+        assert_eq!(chosen_zotero_folder(&settings_in(&dir)), None);
+    }
+
+    #[test]
+    fn a_folder_chosen_is_remembered_until_going_back_to_automatic() {
+        let dir = TempDir::new().unwrap();
+
+        choose_zotero_folder(&settings_in(&dir), Some(Path::new("/Volumes/Thesis/Zotero"))).unwrap();
+        assert_eq!(chosen_zotero_folder(&settings_in(&dir)).as_deref(), Some(Path::new("/Volumes/Thesis/Zotero")));
+
+        choose_zotero_folder(&settings_in(&dir), None).unwrap();
+        assert_eq!(chosen_zotero_folder(&settings_in(&dir)), None);
+    }
+
+    #[test]
+    fn choosing_it_keeps_the_other_settings() {
+        let dir = TempDir::new().unwrap();
+        save_editor_settings(&settings_in(&dir), &EditorSettings { block_handles: false, ..Default::default() }).unwrap();
+
+        choose_zotero_folder(&settings_in(&dir), Some(Path::new("/Volumes/Thesis/Zotero"))).unwrap();
+
+        assert!(!editor_settings(&settings_in(&dir)).block_handles);
+    }
+}

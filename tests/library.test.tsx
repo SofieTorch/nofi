@@ -348,12 +348,12 @@ describe("The Library", () => {
     expect(await library().findByRole("button", { name: /^A New Paper/ })).toBeInTheDocument();
   });
 
-  it("without Zotero on the computer, it says so", async () => {
+  it("without Zotero found, it says so", async () => {
     vi.mocked(api.zoteroLibrary).mockResolvedValue(null);
 
     await renderOpenWorkspace();
 
-    expect(await library().findByText("Zotero isn't on this computer.")).toBeInTheDocument();
+    expect(await library().findByText("Zotero wasn't found.")).toBeInTheDocument();
   });
 
   it("a library that can't be read explains why", async () => {

@@ -60,6 +60,9 @@ struct SettingsData {
     editor: EditorSettings,
     #[serde(default)]
     sidebar: SidebarSizes,
+    /// Zotero's data folder, if chosen (else it's found on its own).
+    #[serde(default)]
+    zotero_folder: Option<PathBuf>,
 }
 
 /// The sidebar's width (in pixels), and the share of its height the Files section has when the
@@ -114,6 +117,18 @@ pub enum BoardBackground {
     Plain,
     #[serde(alias = "lines")]
     Grid,
+}
+
+/// Zotero's data folder, if one was chosen (else it's found on its own: see zotero.rs).
+pub fn chosen_zotero_folder(settings: &Settings) -> Option<PathBuf> {
+    settings.load().zotero_folder
+}
+
+/// Chooses Zotero's data folder, or (`None`) goes back to finding it.
+pub fn choose_zotero_folder(settings: &Settings, folder: Option<&Path>) -> std::io::Result<()> {
+    let mut data = settings.load();
+    data.zotero_folder = folder.map(Path::to_path_buf);
+    settings.save(&data)
 }
 
 pub fn editor_settings(settings: &Settings) -> EditorSettings {

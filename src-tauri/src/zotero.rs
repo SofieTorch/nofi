@@ -75,6 +75,33 @@ pub fn find_zotero(home: &Path) -> Option<PathBuf> {
         .find(|folder| folder.join(DATABASE).is_file())
 }
 
+/// Where Zotero's data is: the folder chosen in the app's settings, if one is (and nothing if its
+/// library isn't there now, e.g. on a drive not plugged in: not another library instead), or else
+/// the one found on this computer.
+pub fn zotero_data(home: &Path, chosen: Option<&Path>) -> Option<PathBuf> {
+    match chosen {
+        Some(folder) => folder.join(DATABASE).is_file().then(|| folder.to_path_buf()),
+        None => find_zotero(home),
+    }
+}
+
+/// Whether a folder can be chosen as Zotero's data folder: it has the library in it.
+pub fn check_zotero_folder(folder: &Path) -> Result<(), String> {
+    if folder.join(DATABASE).is_file() {
+        Ok(())
+    } else {
+        Err("There's no Zotero library in this folder.".into())
+    }
+}
+
+/// The Zotero data folder in use, for the settings: where it is (if anywhere), and whether it was
+/// chosen there (or found).
+#[derive(Debug, Serialize)]
+pub struct ZoteroFolder {
+    pub path: Option<PathBuf>,
+    pub chosen: bool,
+}
+
 /// The data folder in Zotero's preferences: `user_pref("extensions.zotero.dataDir", "…");`.
 fn data_dir_pref(prefs: &str) -> Option<PathBuf> {
     const PREF: &str = "user_pref(\"extensions.zotero.dataDir\",";

@@ -369,6 +369,32 @@ fn percent_decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Where Zotero's data is: the folder chosen in the settings, or else the one found.
+fn zotero_data(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    Ok(zotero::zotero_data(&home, workspace::chosen_zotero_folder(&settings(app)).as_deref()))
+}
+
+/// The Zotero data folder in use, for the settings.
+#[tauri::command]
+fn zotero_folder(app: AppHandle) -> Result<zotero::ZoteroFolder, String> {
+    let chosen = workspace::chosen_zotero_folder(&settings(&app));
+    Ok(zotero::ZoteroFolder { chosen: chosen.is_some(), path: chosen.or(zotero_data(&app)?) })
+}
+
+/// Chooses Zotero's data folder (if it has a library), or (none) goes back to finding it; the
+/// library is then read again from there ("zotero-changed").
+#[tauri::command]
+fn choose_zotero_folder(app: AppHandle, path: Option<PathBuf>) -> Result<(), String> {
+    if let Some(folder) = &path {
+        zotero::check_zotero_folder(folder)?;
+    }
+    workspace::choose_zotero_folder(&settings(&app), path.as_deref()).map_err(|e| e.to_string())?;
+    use tauri::Emitter;
+    let _ = app.emit("zotero-changed", ());
+    Ok(())
+}
+
 /// Watches the Zotero library once it's been read, telling the window ("zotero-changed") when it
 /// changes, so it's always the same as in Zotero.
 #[derive(Default)]
@@ -379,8 +405,7 @@ struct ZoteroWatcher(Mutex<Option<(PathBuf, Box<dyn std::any::Any + Send>)>>);
 /// blocks the window.
 #[tauri::command]
 async fn zotero_library(app: AppHandle, watcher: State<'_, ZoteroWatcher>) -> Result<Option<zotero::ZoteroLibrary>, String> {
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let Some(data) = zotero::find_zotero(&home) else { return Ok(None) };
+    let Some(data) = zotero_data(&app)? else { return Ok(None) };
     {
         let mut watching = watcher.0.lock().unwrap();
         if watching.as_ref().is_none_or(|(folder, _)| *folder != data) {
@@ -398,8 +423,7 @@ async fn zotero_library(app: AppHandle, watcher: State<'_, ZoteroWatcher>) -> Re
 /// A Zotero paper's PDF (the paper's id, as in the library), as raw bytes for the PDF reader.
 #[tauri::command]
 async fn read_zotero_pdf(app: AppHandle, id: String) -> Result<tauri::ipc::Response, String> {
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let data = zotero::find_zotero(&home).ok_or("Zotero isn't on this computer.")?;
+    let data = zotero_data(&app)?.ok_or("Zotero wasn't found.")?;
     Ok(tauri::ipc::Response::new(zotero::read_pdf(&data, &id)?))
 }
 
@@ -408,8 +432,7 @@ async fn read_zotero_pdf(app: AppHandle, id: String) -> Result<tauri::ipc::Respo
 #[tauri::command]
 async fn cite_paper(app: AppHandle, current: State<'_, CurrentWorkspace>, id: String) -> Result<String, String> {
     let workspace = current.path()?;
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let data = zotero::find_zotero(&home).ok_or("Zotero isn't on this computer.")?;
+    let data = zotero_data(&app)?.ok_or("Zotero wasn't found.")?;
     tauri::async_runtime::spawn_blocking(move || citations::cite(&workspace, &data, &id)).await.map_err(|e| e.to_string())?
 }
 
@@ -417,8 +440,7 @@ async fn cite_paper(app: AppHandle, current: State<'_, CurrentWorkspace>, id: St
 #[tauri::command]
 async fn update_references(app: AppHandle, current: State<'_, CurrentWorkspace>) -> Result<(), String> {
     let workspace = current.path()?;
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let Some(data) = zotero::find_zotero(&home) else { return Ok(()) };
+    let Some(data) = zotero_data(&app)? else { return Ok(()) };
     tauri::async_runtime::spawn_blocking(move || citations::update_references(&workspace, &data)).await.map_err(|e| e.to_string())?
 }
 
@@ -945,6 +967,8 @@ pub fn run() {
             get_editor_settings,
             get_sidebar_sizes,
             show_window_buttons,
+            zotero_folder,
+            choose_zotero_folder,
             save_sidebar_sizes,
             get_hidden_in_library,
             save_hidden_in_library,

@@ -48,8 +48,39 @@ type State = { status: "loading" } | { status: "missing" } | { status: "failed";
 /** How a collection is named among what's hidden: `<library id>/collections/<key>`. */
 const collectionId = (library: ZLibrary, collection: api.ZoteroCollection) => `${library.id}/collections/${collection.key}`;
 
+/** Zotero wasn't found: its folder can be chosen (as in Settings). */
+function NotFound({ onChosen }: { onChosen: () => void }) {
+  const [error, setError] = useState<string>();
+  async function choose() {
+    const path = await api.pickFolder();
+    if (!path) return;
+    setError(undefined);
+    try {
+      await api.chooseZoteroFolder(path);
+      onChosen();
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+  return (
+    <div className="px-3 py-1 text-sm">
+      <p className="text-neutral-500">Zotero wasn't found.</p>
+      <button onClick={choose} className="text-neutral-700 underline decoration-neutral-300 underline-offset-2 hover:decoration-neutral-500">
+        Choose its folder…
+      </button>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-red-600">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Library({ version, searching, onSearching, settingsAt, onSettings, highlightedPath, onOpen }: Props) {
   const [state, setState] = useState<State>({ status: "loading" });
+  /** Read again when Zotero's folder is chosen here. */
+  const [chosen, setChosen] = useState(0);
   const [query, setQuery] = useState("");
   /** What's hidden in this workspace (libraries' and collections' ids), in the order hidden. */
   const [hidden, setHidden] = useState<string[]>([]);
@@ -111,10 +142,10 @@ export function Library({ version, searching, onSearching, settingsAt, onSetting
       current = false;
       unlisten.then((stop) => stop());
     };
-  }, [version]);
+  }, [version, chosen]);
 
   if (state.status === "loading") return null;
-  if (state.status === "missing") return <p className="px-3 py-1 text-sm text-neutral-500">Zotero isn't on this computer.</p>;
+  if (state.status === "missing") return <NotFound onChosen={() => setChosen((n) => n + 1)} />;
   if (state.status === "failed")
     return (
       <p role="alert" className="px-3 py-1 text-sm text-red-600">

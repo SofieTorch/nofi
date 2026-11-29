@@ -70,6 +70,8 @@ export function SettingsDialog({ settings, onChange, sidebarSide, onSidebarSideC
           value={settings.boardBackground}
           onChange={(boardBackground) => onChange({ ...settings, boardBackground })}
         />
+        <h3 className="mt-3 mb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase">Zotero</h3>
+        <ZoteroFolder />
         <h3 className="mt-3 mb-1 text-xs font-medium tracking-wide text-neutral-500 uppercase">This workspace</h3>
         <Choice
           label="Sidebar"
@@ -154,6 +156,61 @@ function CodeFont({ fonts, value, onChange }: { fonts: string[]; value: string |
           </optgroup>
         )}
       </select>
+    </div>
+  );
+}
+
+/** Zotero's data folder: the one found, or one chosen (for when it isn't found). */
+function ZoteroFolder() {
+  const [folder, setFolder] = useState<api.ZoteroFolder>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    api.zoteroFolder().then(setFolder, () => {});
+  }, []);
+
+  async function choose(path: string | null) {
+    setError(undefined);
+    try {
+      await api.chooseZoteroFolder(path);
+      setFolder(await api.zoteroFolder());
+    } catch (reason) {
+      setError(String(reason));
+    }
+  }
+  async function pick() {
+    const path = await api.pickFolder();
+    if (path) await choose(path);
+  }
+
+  const button = "rounded-md bg-neutral-100 px-2 py-1 text-xs text-neutral-800 hover:bg-neutral-200";
+  return (
+    <div className="py-2">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-sm text-neutral-800">Data folder</div>
+          {folder && (
+            <div className="truncate text-xs text-neutral-500" title={folder.path ?? undefined}>
+              {folder.path ?? "Not found"}
+            </div>
+          )}
+          {folder?.path && !folder.chosen && <div className="text-xs text-neutral-400">Found automatically</div>}
+        </div>
+        <div className="flex shrink-0 gap-1">
+          <button onClick={pick} className={button}>
+            Choose…
+          </button>
+          {folder?.chosen && (
+            <button onClick={() => choose(null)} className={button}>
+              Automatic
+            </button>
+          )}
+        </div>
+      </div>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

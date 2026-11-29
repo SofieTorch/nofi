@@ -426,6 +426,21 @@ export function zoteroLibrary(): Promise<ZoteroLibrary | null> {
   return invoke("zotero_library");
 }
 
+/** The Zotero data folder in use (null if none is found), and whether it was chosen (or found). */
+export type ZoteroFolder = { path: string | null; chosen: boolean };
+
+export function zoteroFolder(): Promise<ZoteroFolder> {
+  return invoke("zotero_folder");
+}
+
+/**
+ * Chooses Zotero's data folder (rejecting with why if it has no library), or (null) goes back to
+ * finding it. The library is then read again from there (as when it changes in Zotero).
+ */
+export function chooseZoteroFolder(path: string | null): Promise<void> {
+  return invoke("choose_zotero_folder", { path });
+}
+
 /**
  * Cites a Zotero paper (its id) in the workspace: its key, to write as `@key` in a note. The paper
  * is added to the workspace's references.bib if it isn't there yet.

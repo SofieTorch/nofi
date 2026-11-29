@@ -323,6 +323,44 @@ mod finding_zotero {
 
         assert_eq!(find_zotero(home.path()), None);
     }
+
+    /// The data folder can be chosen in the app's settings, for when it isn't found.
+    #[test]
+    fn a_folder_chosen_in_the_settings_is_used_instead_of_the_one_found() {
+        let (home, _found) = home_with_zotero_at("Zotero");
+        let (_elsewhere, chosen) = home_with_zotero_at("Thesis/Zotero");
+
+        assert_eq!(zotero_data(home.path(), Some(&chosen)), Some(chosen));
+    }
+
+    #[test]
+    fn without_a_folder_chosen_it_is_found() {
+        let (home, found) = home_with_zotero_at("Zotero");
+
+        assert_eq!(zotero_data(home.path(), None), Some(found));
+    }
+
+    #[test]
+    fn a_folder_chosen_with_no_library_in_it_anymore_finds_nothing_not_another_library() {
+        let (home, _found) = home_with_zotero_at("Zotero");
+        let unplugged = home.path().join("Volumes/Thesis/Zotero");
+
+        assert_eq!(zotero_data(home.path(), Some(&unplugged)), None);
+    }
+
+    #[test]
+    fn a_folder_without_a_library_cant_be_chosen() {
+        let folder = TempDir::new().unwrap();
+
+        assert_eq!(check_zotero_folder(folder.path()).unwrap_err(), "There's no Zotero library in this folder.");
+    }
+
+    #[test]
+    fn a_folder_with_a_library_can_be_chosen() {
+        let (_home, data) = home_with_zotero_at("Zotero");
+
+        assert_eq!(check_zotero_folder(&data), Ok(()));
+    }
 }
 
 mod watching {
