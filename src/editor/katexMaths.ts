@@ -1,0 +1,111 @@
+// Maths in Markdown notes: LaTeX, drawn by KaTeX (see tests/markdown-blocks.test.tsx › Maths).
+// Maths over several lines is drawn in place of them here; maths on one line, by livePreview.ts.
+
+import { type EditorState, type Range as Ranged, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import katex from "katex";
+import "katex/dist/katex.min.css";
+import { findFormatting, isBeingEdited, QUOTE } from "./formatting";
+import { quoteLook, quotesOf } from "./quotes";
+
+/** The LaTeX in some maths as it's written: without its dollars, nor the marks of a quote it's in. */
+function latexIn(source: string) {
+  const size = source.startsWith("$$") ? 2 : 1;
+  return source
+    .slice(size, -size)
+    .split("\n")
+    .map((line, n) => (n ? line.replace(QUOTE, "") : line))
+    .join("\n")
+    .trim();
+}
+
+/** A formula, in place of its code. */
+export class KatexWidget extends WidgetType {
+  constructor(
+    /** As it's written, with its dollars. */
+    readonly source: string,
+    readonly display: boolean,
+    /** Over several lines: in place of those lines, looking like the quote they're in, if any. */
+    readonly lines?: { className: string; style: string },
+  ) {
+    super();
+  }
+
+  eq(other: KatexWidget) {
+    return other.source === this.source && other.display === this.display && other.lines?.className === this.lines?.className && other.lines?.style === this.lines?.style;
+  }
+
+  toDOM(view: EditorView) {
+    const element = document.createElement(this.lines ? "div" : "span");
+    element.className = `cm-maths${this.display ? " cm-maths-display" : ""}`;
+    try {
+      // (Its own `\\href` and the like stay off: KaTeX doesn't trust the code unless told.)
+      katex.render(latexIn(this.source), element, { displayMode: this.display, throwOnError: true, strict: false });
+    } catch (error) {
+      element.replaceChildren(this.source);
+      element.title = error instanceof Error ? error.message.replace(/^KaTeX parse error: /, "") : String(error);
+      element.classList.add("cm-maths-error");
+    }
+    if (!this.lines) return element;
+    element.style.whiteSpace = "pre-wrap";
+    const block = document.createElement("div");
+    block.className = `cm-maths-block ${this.lines.className}`;
+    block.setAttribute("style", this.lines.style);
+    block.append(element);
+    // Clicking it goes into its code.
+    block.addEventListener("mousedown", (event) => {
+      if (event.button !== 0 || view.state.readOnly) return;
+      event.preventDefault();
+      view.dispatch({ selection: { anchor: view.posAtDOM(block) } });
+      view.focus();
+    });
+    return block;
+  }
+
+  // Clicks in the text reach the editor, which moves the cursor into the maths and so shows its code.
+  ignoreEvent() {
+    return !!this.lines;
+  }
+}
+
+function findMaths(state: EditorState): DecorationSet {
+  const text = state.doc.toString();
+  if (!text.includes("$$")) return Decoration.none;
+  const spans = findFormatting(text, "markdown");
+  const cursors = state.readOnly ? [] : state.selection.ranges;
+  const quotes = quotesOf(spans);
+  const found: Ranged<Decoration>[] = [];
+  for (const span of spans) {
+    if (span.kind !== "math") continue;
+    const first = state.doc.lineAt(span.from);
+    const last = state.doc.lineAt(span.to);
+    // (The cursor anywhere on its lines: before a quote's mark, too.)
+    if (first.number === last.number || isBeingEdited({ from: first.from, to: last.to }, cursors)) continue;
+    // (Only maths with its lines to itself: a drawing can't replace parts of lines.)
+    const before = text.slice(first.from, span.from);
+    if (before.replace(QUOTE, "").trim() || text.slice(span.to, last.to).trim()) continue;
+    const quoted = spans.find((s) => s.kind === "blockquote" && s.from === first.from);
+    const look = quoted ? quoteLook(quoted, quotes) : { className: "", style: "" };
+    const widget = new KatexWidget(text.slice(span.from, span.to), true, look);
+    found.push(Decoration.replace({ widget, block: true }).range(first.from, last.to));
+  }
+  return Decoration.set(found);
+}
+
+/** Maths over several lines, in Markdown notes. */
+export function mathsBlocks() {
+  return [
+    StateField.define<DecorationSet>({
+      create: findMaths,
+      update: (value, transaction) => (transaction.docChanged || transaction.selection ? findMaths(transaction.state) : value),
+      provide: (field) => EditorView.decorations.from(field),
+    }),
+    EditorView.theme({
+      ".cm-maths-block": { cursor: "pointer" },
+      // (A long formula scrolls on its own, rather than running out of the note.)
+      ".cm-maths-display": { overflowX: "auto", overflowY: "hidden" },
+      ".cm-maths .katex-display": { margin: "0" },
+      ".cm-maths .katex": { fontSize: "1.1em" },
+    }),
+  ];
+}

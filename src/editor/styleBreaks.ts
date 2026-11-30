@@ -13,7 +13,7 @@ type Wrapper = { from: number; contentFrom: number; contentTo: number; to: numbe
 /** Places where Enter can't break a paragraph (a function's settings, or one of several texts). */
 type Found = { wrappers: Wrapper[]; locked: Range[] };
 
-const NOT_STYLES = new Set(["code", "codeblock", "math", "comment", "heading", "list-item", "task", "divider"]);
+const NOT_STYLES = new Set(["code", "codeblock", "math", "comment", "heading", "list-item", "task", "divider", "blockquote"]);
 /** `#name` (or `#a.b`), then maybe `(settings)`, then `[text]` (maybe more than one). */
 const CALL = /#(?:[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)?/g;
 

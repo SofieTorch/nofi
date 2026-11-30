@@ -1,7 +1,7 @@
 // Finds the formatting in a note's text (headings, bold, lists…) so the editor can show it styled
 // while you type, Obsidian-style. Typst notes are read with Typst's own parser (typstFormatting.ts);
 // Markdown notes with the scanner below, line by line. The real Typst compiler takes over later
-// for things it has to draw, like maths.
+// for things it has to draw, like maths (KaTeX, in Markdown: katexMaths.ts).
 
 import { typstFormatting } from "./typstFormatting";
 
@@ -40,6 +40,8 @@ export type Kind =
   | "codeblock"
   /** `#quote(block: true)[…]`. */
   | "quote"
+  /** A Markdown quote's line, `> text`; `level` is how many `>` it has, its marker. */
+  | "blockquote"
   /** `#quote[…]`: an inline quotation, shown in quotation marks. */
   | "quotation"
   /** A backslash keeping the next character as it is, like `\*`; the backslash is its marker. */
@@ -59,10 +61,15 @@ export type Range = { from: number; to: number };
 
 export type Span = Range & {
   kind: Kind;
-  /** Headings only: 1 is the biggest. */
+  /** Headings only: 1 is the biggest. (Markdown quotes' lines: how deep in quotes they are.) */
   level?: number;
-  /** Maths only: `$ x $` (spaces inside the dollars) is a display equation, on its own line. */
+  /**
+   * Maths only: `$ x $` (spaces inside the dollars) is a display equation, on its own line. In
+   * Markdown, `$$x$$` is.
+   */
   display?: boolean;
+  /** Markdown quotes' lines only: an Obsidian callout starts here, `> [!tip]- Title` (its marker goes up to the title). */
+  callout?: Callout;
   /** Style functions only: their settings, like `fill: red` in `#text(fill: red)[…]`. */
   args?: string;
   /** Links only: an Obsidian wikilink, `[[Ideas]]`; its `args` is what's in its brackets. */
@@ -77,6 +84,12 @@ export type Span = Range & {
   /** The syntax around the content, like the stars of *bold*. Hidden when the cursor is away. */
   markers: Range[];
 };
+
+/** A callout's type (in small letters), and whether it folds: closed (-) or open (+) at first, or not. */
+export type Callout = { type: string; fold: "+" | "-" | "" };
+
+/** A Markdown quote's mark at the start of a line: each `>`, and a space after them. */
+export const QUOTE = /^ {0,3}>(?: ?>)*[ \t]?/;
 
 /** Markdown's syntax. */
 const MARKDOWN = {
@@ -106,16 +119,16 @@ const lineEndAt = (text: string, from: number) => {
   return end === -1 ? text.length : end;
 };
 
-/** Where the paragraph `from` is in ends: at the next blank line. */
+/** Where the paragraph `from` is in ends: at the next blank line (in a quote, too). */
 const paragraphEndAt = (text: string, from: number) => {
-  const blank = /\n[ \t]*\n/.exec(text.slice(from));
+  const blank = /\n[ \t>]*\n/.exec(text.slice(from));
   return blank ? from + blank.index : text.length;
 };
 
 /**
  * Finds the formatting in a Markdown note between `start` and `end`, in order (a style before the
  * styles inside it). Headings, list markers and code are per line; bold and italic can continue to
- * the end of their paragraph.
+ * the end of their paragraph. In a quote, all that comes after its mark.
  */
 function scan(text: string, start: number, end: number, spans: Span[]) {
   const syntax = MARKDOWN;
@@ -124,9 +137,19 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
     const lineEnd = Math.min(lineEndAt(text, i), end);
 
     if (i === 0 || text[i - 1] === "\n") {
+      const quoted = quoteAt(text, i, lineEnd, end, spans);
+      if (quoted !== null) {
+        // (Code in it: past it all.)
+        if (quoted > lineEnd) {
+          i = quoted;
+          continue;
+        }
+        i = quoted;
+      }
+      const inQuote = quoted !== null;
       const line = text.slice(i, lineEnd);
       // Fenced code blocks: nothing inside them is formatting.
-      const block = codeBlockAt(text, i, lineEnd, end, false);
+      const block = inQuote ? null : codeBlockAt(text, i, lineEnd, end, false);
       if (block) {
         spans.push(block);
         i = block.to;
@@ -139,7 +162,7 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
       }
       // Markdown dividers; right under text, dashes make that text a heading instead.
       const afterBlank = i === 0 || text.slice(0, i - 1).endsWith("\n") || i === 1;
-      if (afterBlank && /^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      if (!inQuote && afterBlank && /^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
         spans.push({ kind: "divider", from: i, to: lineEnd, markers: [] });
         i = lineEnd;
         continue;
@@ -173,6 +196,7 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
         i += list[0].length;
         continue;
       }
+      if (i >= end) break;
     }
 
     const char = text[i];
@@ -198,6 +222,24 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
         i = close + 1;
         continue;
       }
+    }
+    if (char === "$") {
+      const close = mathsEndAt(text, i, end);
+      const display = text[i + 1] === "$";
+      // (Nothing between its dollars yet: nothing to draw.)
+      const empty = display && text.slice(i + 2, close - 2).trim() === "";
+      if (close !== -1 && !empty) spans.push({ kind: "math", from: i, to: close, display, markers: [] });
+      // (Over several lines of a quote: they're lines of it.)
+      const lineStart = text.lastIndexOf("\n", i - 1) + 1;
+      if (close !== -1 && spans.some((span) => span.kind === "blockquote" && span.from === lineStart)) {
+        for (let at = lineEnd + 1; at < close; at = lineEndAt(text, at) + 1) {
+          const to = lineEndAt(text, at);
+          const mark = QUOTE.exec(text.slice(at, to))?.[0];
+          if (mark) spans.push({ kind: "blockquote", level: mark.split(">").length - 1, from: at, to, markers: [{ from: at, to: at + mark.length }] });
+        }
+      }
+      i = close !== -1 ? close : i + (display ? 2 : 1);
+      continue;
     }
     // Obsidian's wikilinks: [[Ideas]], or [[Ideas|shown text]] (and embeds, ![[…]]); what's shown
     // is the name, or the text after the |, and the rest is its markers.
@@ -268,6 +310,71 @@ function scan(text: string, start: number, end: number, spans: Span[]) {
     }
     i++;
   }
+}
+
+/**
+ * A quote's line starting at `from`: its mark (and a callout's type), and any code block in the
+ * quote, found. Returns where what's in it starts (after the code, if it starts with some), or
+ * null if it isn't a quote's line.
+ */
+function quoteAt(text: string, from: number, lineEnd: number, end: number, spans: Span[]): number | null {
+  const mark = QUOTE.exec(text.slice(from, lineEnd));
+  if (!mark) return null;
+  const level = mark[0].split(">").length - 1;
+  const add = (start: number, to: number, size: number, callout?: Callout) =>
+    spans.push({ kind: "blockquote", level, from: start, to, ...(callout && { callout }), markers: [{ from: start, to: start + size }] });
+  const rest = text.slice(from + mark[0].length, lineEnd);
+
+  // A callout, if its quote starts on this line.
+  const type = /^\[!([^\]\n]+)\]([+-]?)[ \t]*/.exec(rest);
+  const goesOn = spans.some((span) => span.kind === "blockquote" && span.to === from - 1 && span.level! >= level);
+  if (type && !goesOn) {
+    const size = mark[0].length + type[0].length;
+    add(from, lineEnd, size, { type: type[1].split("|")[0].trim().toLowerCase(), fold: type[2] as Callout["fold"] });
+    return from + size;
+  }
+
+  if (rest.startsWith("```")) {
+    const lines = [{ from, to: lineEnd, size: mark[0].length }];
+    let closed = false;
+    for (let at = lineEnd + 1; at <= end && !closed; ) {
+      const to = Math.min(lineEndAt(text, at), end);
+      const next = QUOTE.exec(text.slice(at, to));
+      if (!next) break;
+      lines.push({ from: at, to, size: next[0].length });
+      closed = /^[ \t]*```[ \t]*$/.test(text.slice(at + next[0].length, to));
+      at = to + 1;
+    }
+    if (closed) {
+      for (const line of lines) {
+        add(line.from, line.to, line.size);
+        const code = { from: line.from + line.size, to: line.to };
+        if (code.from < code.to) spans.push({ kind: "code", ...code, markers: [{ from: code.from, to: code.from }, { from: code.to, to: code.to }] });
+      }
+      return lines[lines.length - 1].to + 1;
+    }
+  }
+  add(from, lineEnd, mark[0].length);
+  return from + mark[0].length;
+}
+
+/**
+ * Where the maths starting at a Markdown `$` ends, or -1 if it's just a dollar. `$x$` is on one
+ * line, with no space just inside its dollars, nor a digit after them ("$5 and $10" are prices);
+ * `$$x$$` can go on to the end of its paragraph.
+ */
+function mathsEndAt(text: string, from: number, end: number): number {
+  const display = text[from + 1] === "$";
+  const start = from + (display ? 2 : 1);
+  const limit = Math.min(display ? paragraphEndAt(text, from) : lineEndAt(text, from), end);
+  if (!display && /\s/.test(text[start] ?? " ")) return -1;
+  for (let i = start; i < limit; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] !== "$") continue;
+    else if (!display) return /\s/.test(text[i - 1]) || /\d/.test(text[i + 1] ?? "") ? -1 : i + 1;
+    else if (text[i + 1] === "$" && i + 1 < limit) return i + 2;
+  }
+  return -1;
 }
 
 /** The rule Typei writes in a #[ … ] around a Typst code block, to number or highlight lines. */
@@ -352,6 +459,8 @@ function findCloser(line: string, delimiter: string, from: number, end: number) 
       const close = line.indexOf("`", i + 1);
       if (close === -1 || close >= end) return -1;
       i = close;
+    } else if (line[i] === "$" && mathsEndAt(line, i, end) !== -1) {
+      i = mathsEndAt(line, i, end) - 1;
     } else if (line.startsWith(delimiter, i)) {
       if (delimiter[0] === "_" && inWord(line[i + delimiter.length])) {
         i += delimiter.length - 1;
@@ -370,7 +479,7 @@ function findCloser(line: string, delimiter: string, from: number, end: number) 
 
 /**
  * The markers to hide, given where the cursors are: a heading's markers show while a cursor is on
- * its line; bold, italic and code markers show while a cursor is inside or right next to them.
+ * its line (a quote's too); bold, italic and code markers show while a cursor is inside or right next to them.
  * Maths, comments and list markers are never hidden.
  */
 export function hiddenMarkers(spans: Span[], cursors: readonly Range[], text: string): Range[] {
@@ -386,7 +495,7 @@ export function hiddenMarkers(spans: Span[], cursors: readonly Range[], text: st
 }
 
 /**
- * The maths to draw as formulas (by Typst): all of it except the maths a cursor is in or right
+ * The maths to draw as formulas (by Typst, or KaTeX): all of it except the maths a cursor is in or right
  * next to, which shows its source so it can be edited.
  */
 export function drawnMaths(spans: Span[], cursors: readonly Range[]): Span[] {

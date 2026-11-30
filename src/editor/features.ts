@@ -12,10 +12,12 @@ import { noteEmbeds } from "./embeds";
 import { headingFolds } from "./headingFolds";
 import { imageSource } from "./imageSuggestions";
 import { images } from "./images";
+import { mathsBlocks } from "./katexMaths";
 import { livePreview } from "./livePreview";
 import { followNoteLinks, noteLinkSource } from "./noteLinks";
 import { paragraphs } from "./paragraphs";
 import { propertiesField } from "./propertiesField";
+import { quotes } from "./quotes";
 import { formatToolbar } from "./selectionToolbar";
 import { slashMenu } from "./slashMenu";
 import { tableBar } from "./tableBar";
@@ -38,7 +40,7 @@ export function editorFeatures(
       livePreview(format),
       codeBlocks(format),
       images(format),
-      typst ? drawnBlocks() : noteEmbeds(),
+      typst ? drawnBlocks() : [noteEmbeds(), mathsBlocks(), quotes()],
       followNoteLinks(format),
       typst ? shownCitations() : [],
       // (Paragraphs as in the note's editor, even where it's only shown: the blank line between two is hidden.)
@@ -74,7 +76,7 @@ export function editorFeatures(
     headingFolds(format),
     images(format),
     blockHandles(format),
-    typst ? drawnBlocks() : noteEmbeds(),
+    typst ? drawnBlocks() : [noteEmbeds(), mathsBlocks(), quotes()],
     typst ? tableBar() : [],
     followNoteLinks(format),
     typst ? shownCitations() : [],

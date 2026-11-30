@@ -434,3 +434,97 @@ describe("Markdown notes", () => {
     expect(formatted("a // b", "markdown")).toEqual([]);
   });
 });
+
+describe("Maths in Markdown notes", () => {
+  const maths = (text: string) => formatted(text, "markdown").filter((f) => f.startsWith("math: ")).map((f) => f.slice(6));
+
+  it("$dollars$ mark maths in the text, and nothing inside them is formatted", () => {
+    expect(formatted("So $a_1 * b_2 * c$ holds", "markdown")).toEqual(["math: $a_1 * b_2 * c$"]);
+  });
+
+  it("$$double dollars$$ mark an equation of its own, on one line or several", () => {
+    const text = "$$x^2$$\n\n$$\na &= b \\\\\nc &= d\n$$";
+    expect(maths(text)).toEqual(["$$x^2$$", "$$\na &= b \\\\\nc &= d\n$$"]);
+    expect(findFormatting(text, "markdown").map((s) => s.display)).toEqual([true, true]);
+    expect(findFormatting("$x$", "markdown")[0].display).toBe(false);
+  });
+
+  it("prices aren't maths", () => {
+    expect(maths("It costs $5, or $10 for two. $ alone, and 5$ too.")).toEqual([]);
+    expect(maths("From $5-$10, but $x$ is.")).toEqual(["$x$"]);
+    expect(maths("It costs $5, then $x$ holds.")).toEqual(["$x$"]);
+  });
+
+  it("an escaped dollar isn't one, in the text or in maths", () => {
+    expect(maths("\\$a$ b")).toEqual([]);
+    expect(maths("$a \\$ b$")).toEqual(["$a \\$ b$"]);
+  });
+
+  it("maths that isn't closed yet is just text, and takes nothing after it", () => {
+    expect(maths("$x and\nmore $y$")).toEqual(["$y$"]);
+    expect(maths("$$\nx\n\nAfter $$y$$")).toEqual(["$$y$$"]);
+    expect(maths("$$ $$ and $$")).toEqual([]);
+  });
+
+  it("there's none in code", () => {
+    expect(maths("`$x$` and\n```\n$y$\n```")).toEqual([]);
+  });
+
+  it("a style around it doesn't end inside it", () => {
+    expect(formatted("*so $a*b$ holds*", "markdown")).toEqual(["italic: *so $a*b$ holds*", "math: $a*b$"]);
+  });
+});
+
+describe("Quotes in Markdown notes", () => {
+  const quotes = (text: string) => formatted(text, "markdown").filter((f) => f.startsWith("blockquote"));
+
+  it("'>' at the start of a line makes it a quote; more make it a quote in a quote", () => {
+    expect(quotes("> Wise\n>> words\n> > too\nnot > this")).toEqual(["blockquote 1: > Wise", "blockquote 2: >> words", "blockquote 2: > > too"]);
+  });
+
+  it("what's in one is formatted", () => {
+    expect(formatted("> # Title\n> - **a**\n> - [x] b", "markdown").filter((f) => !f.startsWith("blockquote"))).toEqual(["heading 1: # Title", "list-item: - ", "bold: **a**", "task: - [x] "]);
+  });
+
+  it("its '>' is hidden, except on the cursor's line", () => {
+    expect(shown("> Wise\n> words\n|", "markdown")).toBe("Wise\nwords\n");
+    expect(shown("> Wi|se\n> words", "markdown")).toBe("> Wise\nwords");
+  });
+
+  it("code in one is code, not formatted", () => {
+    expect(formatted("> ```python\n> a * b * c\n> ```\n> *after*", "markdown").filter((f) => !f.startsWith("blockquote"))).toEqual([
+      "code: ```python",
+      "code: a * b * c",
+      "code: ```",
+      "italic: *after*",
+    ]);
+  });
+
+  it("there's none in a code block", () => {
+    expect(quotes("```\n> no\n```")).toEqual([]);
+  });
+
+  describe("callouts", () => {
+    const callouts = (text: string) => findFormatting(text, "markdown").flatMap((s) => (s.callout ? [s.callout] : []));
+
+    it("start with their type, in brackets, then their title", () => {
+      expect(callouts("> [!warning] Careful\n> Text.")).toEqual([{ type: "warning", fold: "" }]);
+      expect(shown("> [!warning] Careful\n> Text.\n|", "markdown")).toBe("Careful\nText.\n");
+    });
+
+    it("their type can be in capitals, with a setting; + or - says whether they fold", () => {
+      expect(callouts("> [!TIP]- Closed\n\n> [!note|right]+ Open")).toEqual([
+        { type: "tip", fold: "-" },
+        { type: "note", fold: "+" },
+      ]);
+    });
+
+    it("only on a quote's first line", () => {
+      expect(callouts("> Text\n> [!note] not one")).toEqual([]);
+      expect(callouts("> [!note] One\n> > [!tip] inside it\n> > [!bug] not one")).toEqual([
+        { type: "note", fold: "" },
+        { type: "tip", fold: "" },
+      ]);
+    });
+  });
+});

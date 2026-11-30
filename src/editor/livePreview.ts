@@ -20,9 +20,11 @@ import {
   type Format,
   type Span,
 } from "./formatting";
+import { KatexWidget } from "./katexMaths";
 import { listIndents, listTheme } from "./listIndents";
 import { drawnPicture, drawPicture, type MathsPicture } from "./mathsPictures";
 import { followAddress, quotedAddress } from "./noteLinks";
+import { CalloutIcon, quoteLook, quotesOf } from "./quotes";
 import { typstCode } from "./typstFormatting";
 import { CODE_FONT } from "../ui/codeFont";
 
@@ -370,7 +372,8 @@ function decorate(view: EditorView, format: Format): DecorationSet {
   const hidden = hiddenMarkers(spans, cursors, text);
   const isHidden = (range: { from: number }) =>
     hidden.some((h) => h.from === range.from);
-  const drawn = format === "typst" ? drawnMaths(spans, cursors) : [];
+  const drawn = drawnMaths(spans, cursors);
+  const quotes = format === "markdown" ? quotesOf(spans) : [];
 
   const footnotes = spans
     .filter((span) => span.kind === "footnote")
@@ -437,15 +440,39 @@ function decorate(view: EditorView, format: Format): DecorationSet {
       }
       continue;
     }
-    // (Maths over several lines is shown as it's written: a picture can't replace line breaks here.)
+    if (span.kind === "blockquote") {
+      const look = quoteLook(span, quotes);
+      decorations.push(
+        Decoration.line({
+          class: look.className,
+          attributes: { style: look.style },
+        }).range(span.from),
+      );
+      const [mark] = span.markers;
+      const titled = text.slice(mark.to, span.to).trim() !== "";
+      decorations.push(
+        (!isHidden(mark)
+          ? marker
+          : span.callout
+            ? Decoration.replace({
+                widget: new CalloutIcon(span.callout, titled),
+              })
+            : hide
+        ).range(mark.from, mark.to),
+      );
+      continue;
+    }
+    // (Maths over several lines is shown as it's written: a picture can't replace line breaks here.
+    // In Markdown, katexMaths.ts draws it.)
     if (
       drawn.includes(span) &&
       !text.slice(span.from, span.to).includes("\n")
     ) {
-      const widget = new MathsWidget(
-        text.slice(span.from, span.to),
-        !!span.display,
-      );
+      const source = text.slice(span.from, span.to);
+      const widget =
+        format === "typst"
+          ? new MathsWidget(source, !!span.display)
+          : new KatexWidget(source, !!span.display);
       decorations.push(
         Decoration.replace({ widget }).range(span.from, span.to),
       );
@@ -528,6 +555,7 @@ function decorationsFor(view: EditorView, span: Span): Ranged<Decoration>[] {
     case "list-item":
     case "task":
     case "divider":
+    case "blockquote":
     case "escape":
     // Code blocks are shown by codeBlocks.ts.
     case "codeblock":

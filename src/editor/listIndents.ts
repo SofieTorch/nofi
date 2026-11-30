@@ -5,7 +5,7 @@
 
 import type { Range as Ranged, Text } from "@codemirror/state";
 import { Decoration } from "@codemirror/view";
-import type { Span } from "./formatting";
+import { QUOTE, type Span } from "./formatting";
 
 /** How far in each level is, and how wide a marker (with the space after it) is. */
 const STEP = 1.6;
@@ -30,17 +30,19 @@ export function listIndents(doc: Text, spans: Span[]): Ranged<Decoration>[] {
   let lastLine = 0;
   for (const item of items) {
     const line = doc.lineAt(item.from);
-    const spaces = item.from - line.from;
+    // (In a Markdown quote, its line starts after the quote's mark.)
+    const start = line.from + (QUOTE.exec(line.text)?.[0].length ?? 0);
+    const spaces = item.from - start;
     // Only a marker at the start of its line (with spaces before it) makes a list item.
-    if (line.number === lastLine || line.text.slice(0, spaces).trim() !== "") continue;
+    if (line.number === lastLine || spaces < 0 || doc.sliceString(start, item.from).trim() !== "") continue;
     // A line of text at the left between two items ends the list: the next one starts again.
     for (let n = lastLine + 1; n < line.number && lastLine > 0; n++) {
-      const between = doc.line(n).text;
+      const between = doc.line(n).text.replace(QUOTE, "");
       if (between.trim() !== "" && !/^\s/.test(between)) parents = [];
     }
     while (parents.length && parents[parents.length - 1] >= spaces) parents.pop();
     decorations.push(itemLine(parents.length).range(line.from));
-    if (spaces > 0) decorations.push(hideSpaces.range(line.from, item.from));
+    if (spaces > 0) decorations.push(hideSpaces.range(start, item.from));
     if (item.kind === "list-item") decorations.push(itemMarker.range(item.from, item.to));
     parents.push(spaces);
     lastLine = line.number;

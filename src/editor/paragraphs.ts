@@ -15,7 +15,7 @@ import {
   type Text,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/view";
-import { findFormatting, type Format, type Range } from "./formatting";
+import { findFormatting, type Format, QUOTE, type Range } from "./formatting";
 import { continueList } from "./listItems";
 import { joinAt, splitAt } from "./styleBreaks";
 
@@ -94,6 +94,40 @@ function insideCode(state: EditorState, format: Format, pos: number) {
 }
 
 /**
+ * Enter in a Markdown quote goes on with it on the next line (with the next item, in a list); on an
+ * empty item it ends the list, and on an empty line of it, the quote (a quote in another, just
+ * that one). False if the cursor isn't in one.
+ */
+function continueQuote(view: EditorView) {
+  const { state } = view;
+  const { from, to, empty } = state.selection.main;
+  const line = state.doc.lineAt(from);
+  const mark = QUOTE.exec(line.text)?.[0];
+  if (!mark || to > line.to || from < line.from + mark.length) return false;
+  if (!findFormatting(state.doc.toString(), "markdown").some((span) => span.kind === "blockquote" && span.from === line.from)) return false;
+  const rest = line.text.slice(mark.length);
+  const item = /^(\s*)([-*+]|\d+[.)])( +)(\[[ xX]\] +)?/.exec(rest);
+  if (empty && item && rest.slice(item[0].length).trim() === "") {
+    view.dispatch({ changes: { from: line.from + mark.length, to: line.to }, userEvent: "input" });
+    return true;
+  }
+  if (empty && rest.trim() === "") {
+    // (A blank line after it, or what's written next would still be part of it.)
+    const outer = mark.replace(/ ?>[ \t]?$/, "");
+    const insert = outer.includes(">") ? `${outer} ` : "\n";
+    view.dispatch({ changes: { from: line.from, to: line.to, insert }, selection: { anchor: line.from + insert.length }, scrollIntoView: true, userEvent: "input" });
+    return true;
+  }
+  const number = /^(\d+)([.)])$/.exec(item?.[2] ?? "");
+  const next = item ? `${item[1]}${number ? `${Number(number[1]) + 1}${number[2]}` : item[2]}${item[3]}${item[4] ? "[ ] " : ""}` : "";
+  // (Before an item's text, just a line: its marker stays whole.)
+  const inText = item && from >= line.from + mark.length + item[0].length;
+  const insert = `\n${/\s$/.test(mark) ? mark : `${mark} `}${inText ? next : ""}`;
+  view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: "input" });
+  return true;
+}
+
+/**
  * Enter: a new paragraph (a blank line), except in lists and code, which keep their own. Inside
  * styled text, the styles are closed before the break and opened again after it.
  */
@@ -102,6 +136,7 @@ function newParagraph(format: Format) {
   return (view: EditorView) => {
     const { state } = view;
     const head = state.selection.main.head;
+    if (format === "markdown" && continueQuote(view)) return true;
     if (insideCode(state, format, head)) return false;
     if (listItem.test(state.doc.lineAt(head).text)) return continueList(view, format);
     // (What's selected goes first.)

@@ -14,3 +14,12 @@ What's left to read for [chapter 2](Chapter%202%20-%20Shade%20and%20heat.typ). N
 - [ ] Haddad 2019, *Sensing the City* (library copy, due back 12 December)
 
 > Ask Lin whether the sensor readings can be shared for the thesis.
+
+
+>[!reminder] Reminder:
+> Given two integers $x,y\in \mathbb Z_n$
+> $$
+> \text{if }
+> x^2 = _n y^2 \text { and } x\neq_n \pm y \text { then } 1 < gcd(x-y,n) < n \text { is a factor of }n
+> $$
+
