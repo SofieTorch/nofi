@@ -44,7 +44,7 @@ export function editorFeatures(
       followNoteLinks(format),
       typst ? shownCitations() : [],
       // (Paragraphs as in the note's editor, even where it's only shown: the blank line between two is hidden.)
-      paragraphs(format),
+      paragraphs(format, { readOnly }),
       readOnly
         ? []
         : [

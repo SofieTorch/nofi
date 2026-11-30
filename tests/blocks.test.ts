@@ -1,9 +1,10 @@
 // Blocks: the pieces of a note that can be moved around, like Notion's. A heading, a paragraph,
 // a list item (with what's nested under it), a code block, a table, an equation, columns… Moving
 // one keeps the note's text tidy: paragraphs stay a blank line apart, list items stay together.
+// In Markdown, where Enter is one line break, each line of a paragraph is moved on its own.
 
 import { describe, expect, it } from "vitest";
-import { findBlocks, moveBlock } from "../src/editor/blocks";
+import { findBlocks, moveBlock, movableBlocks } from "../src/editor/blocks";
 import { CHECKLIST_RULE } from "../src/editor/checklists";
 
 const blockTexts = (text: string, format: "typst" | "markdown" = "typst") =>
@@ -12,7 +13,7 @@ const kinds = (text: string, format: "typst" | "markdown" = "typst") => findBloc
 
 /** Moves the block whose text starts with `what` before or after the one starting with `where`. */
 function move(text: string, what: string, side: "before" | "after", where: string, format: "typst" | "markdown" = "typst") {
-  const blocks = findBlocks(text, format);
+  const blocks = movableBlocks(text, format);
   const block = blocks.find((b) => text.slice(b.from).startsWith(what))!;
   const target = blocks.find((b) => text.slice(b.from).startsWith(where))!;
   return moveBlock(text, format, block, { block: target, side }).text;
@@ -114,6 +115,69 @@ describe("Finding a Markdown note's blocks", () => {
 
   it("the properties at the top aren't a block", () => {
     expect(blockTexts("---\nstatus: draft\n---\nText.", "markdown")).toEqual(["Text."]);
+  });
+});
+
+describe("The blocks moved in a Markdown note", () => {
+  const movable = (text: string) => movableBlocks(text, "markdown").map((block) => text.slice(block.from, block.to));
+
+  it("are each line of a paragraph, on its own", () => {
+    expect(movable("# Title\nOne\ntwo\n\nthree")).toEqual(["# Title", "One", "two", "three"]);
+  });
+
+  it("are whole lists items, quotes, callouts, tables, code blocks and equations, as ever", () => {
+    const note = "- one\n  - nested\n- two\n\n> [!tip] T\n> text\n\n| a |\n| - |\n\n```\nx\n\ny\n```\n\n$$\na\n\nb\n$$\nAfter";
+    expect(movable(note)).toEqual(["- one\n  - nested", "- two", "> [!tip] T\n> text", "| a |\n| - |", "```\nx\n\ny\n```", "$$\na\n\nb\n$$", "After"]);
+  });
+
+  it("are lines together, when a style goes across them", () => {
+    expect(movable("One **two\nthree** four\nfive")).toEqual(["One **two\nthree** four", "five"]);
+  });
+
+  it("are a Typst note's blocks, in Typst", () => {
+    expect(movableBlocks("One\ntwo\n\nthree", "typst")).toEqual(findBlocks("One\ntwo\n\nthree", "typst"));
+  });
+});
+
+describe("Moving a line in Markdown", () => {
+  const moved = (text: string, what: string, side: "before" | "after", where: string) => move(text, what, side, where, "markdown");
+
+  it("keeps lines together, without blank ones", () => {
+    expect(moved("A\nB\nC", "A", "after", "C")).toBe("B\nC\nA");
+    expect(moved("A\nB\nC", "C", "before", "A")).toBe("C\nA\nB");
+    expect(moved("A\nB\nC", "A", "after", "B")).toBe("B\nA\nC");
+    expect(moved("A\nB", "B", "before", "A")).toBe("B\nA");
+  });
+
+  it("out of some lines, into others, joins them", () => {
+    expect(moved("A\nB\n\nC\nD", "B", "after", "C")).toBe("A\n\nC\nB\nD");
+    expect(moved("A\nB\n\nC\nD", "A", "after", "D")).toBe("B\n\nC\nD\nA");
+    expect(moved("A\nB\n\nC\nD", "D", "before", "A")).toBe("D\nA\nB\n\nC");
+  });
+
+  it("with blank lines around it, keeps them, unless it goes between two lines", () => {
+    expect(moved("A\n\nB\n\nC", "A", "after", "C")).toBe("B\n\nC\n\nA");
+    expect(moved("A\n\nB\n\nC", "C", "before", "B")).toBe("A\n\nC\n\nB");
+    expect(moved("A\n\nB\nC", "A", "after", "B")).toBe("B\nA\nC");
+  });
+
+  it("after a list, a quote or a table, has a blank line before it, or it would be part of it", () => {
+    expect(moved("A\nB\n- one\n- two", "A", "after", "- two")).toBe("B\n- one\n- two\n\nA");
+    expect(moved("A\nB\n> quoted", "A", "after", "> quoted")).toBe("B\n> quoted\n\nA");
+    expect(moved("A\nB\n\n| a |\n| - |\nC", "B", "after", "| a |")).toBe("A\n\n| a |\n| - |\n\nB\nC");
+  });
+
+  it("before a quote or a table, has a blank line after it", () => {
+    expect(moved("> quoted\n\nA\nB", "B", "before", "> quoted")).toBe("B\n\n> quoted\n\nA");
+  });
+
+  it("under a heading, needs none", () => {
+    expect(moved("# H\nA\nB", "B", "after", "# H")).toBe("# H\nB\nA");
+  });
+
+  it("taking a heading out from between lines leaves them together; a list, apart", () => {
+    expect(moved("A\n# H\nB", "# H", "after", "B")).toBe("A\nB\n# H");
+    expect(moved("> q\n# H\nB", "# H", "after", "B")).toBe("> q\n\nB\n# H");
   });
 });
 

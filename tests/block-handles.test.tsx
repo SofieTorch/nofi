@@ -256,6 +256,30 @@ describe("Block handles", () => {
   });
 });
 
+describe("Handles in a Markdown note", () => {
+  it("each line has its own, to move it by", async () => {
+    notes["Todo.md"] = "One\ntwo\nthree";
+    const { editor, view } = await openNote("Todo.md");
+    hover(lineOf(editor, "three"));
+
+    drag(handleOf(view), lineOf(editor, "One"), "before");
+
+    expect(text(view)).toBe("three\nOne\ntwo");
+  });
+
+  it("clicking one selects just its line", async () => {
+    notes["Todo.md"] = "One\ntwo\nthree";
+    const { editor, view } = await openNote("Todo.md");
+    hover(lineOf(editor, "two"));
+
+    fireEvent.mouseDown(handleOf(view), { button: 0 });
+    fireEvent.mouseUp(handleOf(view));
+
+    const { from, to } = view.state.selection.main;
+    expect(view.state.sliceDoc(from, to)).toBe("two");
+  });
+});
+
 describe("Moving blocks with the keyboard", () => {
   function cursorAt(view: EditorView, at: number) {
     act(() => {

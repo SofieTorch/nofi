@@ -1414,11 +1414,17 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
           initial={palette}
           files={files ?? []}
           commands={commands}
-          onOpenFile={(path) => openNote(path)}
+          onOpenFile={(path) => openFromExplorer(path, false)}
+          onOpenPaper={(paper) => openPaper(paper, false)}
           searchText={searchText}
           onOpenMatch={(match) => {
             openNote(match.path);
             setReveal({ ...match });
+          }}
+          onOpenPdfMatch={(path, query, match, paper) => {
+            if (paper) openPaper(paper, false);
+            else openNote(path);
+            setGoTo({ path, find: { query, nth: match.nth, page: match.page } });
           }}
           onClose={() => setPalette(undefined)}
         />

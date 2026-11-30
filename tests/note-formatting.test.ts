@@ -466,6 +466,13 @@ describe("Maths in Markdown notes", () => {
     expect(maths("$$ $$ and $$")).toEqual([]);
   });
 
+  it("between double dollars alone on their lines, it can have blank lines", () => {
+    expect(maths("$$\n\na = b\n\nc\n\n$$\n\nAfter $x$")).toEqual(["$$\n\na = b\n\nc\n\n$$", "$x$"]);
+    expect(maths("> $$\n>\n> a\n> $$\n\n$$\n\nb\n\n$$")).toEqual(["$$\n>\n> a\n> $$", "$$\n\nb\n\n$$"]);
+    // (Not out of its quote.)
+    expect(maths("> $$\n> a\n\n$$\nb\n$$")).toEqual(["$$\nb\n$$"]);
+  });
+
   it("there's none in code", () => {
     expect(maths("`$x$` and\n```\n$y$\n```")).toEqual([]);
   });

@@ -19,11 +19,15 @@ export type FileMatches = { path: string; kind: "note" | "pdf" | "notebook"; mat
 /** Each PDF's pages' text, by path (PDFs rarely change; a changed one is read again next time the app opens). */
 const pdfTexts = new Map<string, Promise<string[]>>();
 
+/** Forgets the PDFs' text (for tests). */
+export const forgetPdfTexts = () => pdfTexts.clear();
+
 function pdfText(path: string) {
   let text = pdfTexts.get(path);
   if (!text) {
     text = (async () => {
-      const document = await openPdf(await api.readWorkspaceFile(path));
+      const bytes = path.startsWith("zotero:") ? api.readZoteroPdf(path.slice("zotero:".length)) : api.readWorkspaceFile(path);
+      const document = await openPdf(await bytes);
       try {
         const pages: string[] = [];
         for (let number = 1; number <= document.pages; number++) {
@@ -60,12 +64,12 @@ function matchesWithContext(text: string, query: string, page?: number): Match[]
 }
 
 /**
- * Searches the files (notes and PDFs) for a text, saying each file's matches as it's searched
+ * Searches the files (notes and PDFs, Zotero papers' too: `zotero:<paper id>`) for a text, saying each file's matches as it's searched
  * (`onFile`, only files with matches). Stops when `stopped()` says so.
  */
 export async function searchWorkspace(paths: string[], query: string, onFile: (found: FileMatches) => void, stopped: () => boolean) {
   const notes = paths.filter((path) => noteFormat(path));
-  const pdfs = paths.filter((path) => /\.pdf$/i.test(path));
+  const pdfs = paths.filter((path) => /\.pdf$/i.test(path) || path.startsWith("zotero:"));
   for (const path of notes) {
     const text = await api.readNote(path).catch(() => "");
     if (stopped()) return;

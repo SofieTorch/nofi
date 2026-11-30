@@ -1,8 +1,8 @@
-// Paragraphs, like Notion's blocks. In Typst and Markdown a paragraph ends at a blank line, so
-// Enter writes one: each Enter starts a new paragraph. The editor hides that blank line (the new
+// Paragraphs, like Notion's blocks. In Typst a paragraph ends at a blank line, so Enter writes one: each Enter starts a new paragraph. The editor hides that blank line (the new
 // paragraph shows on the next line, a little apart) and the cursor goes over it as if it weren't
 // there: ← → skip it, and ⌫ / Delete take the whole break, joining the two paragraphs.
 // Shift+Enter is a line break within a paragraph. Lists and code blocks keep their own Enter.
+// Markdown notes are as in Obsidian: Enter is one line break, and every line of the file is shown.
 
 import { insertNewline } from "@codemirror/commands";
 import {
@@ -132,11 +132,10 @@ function continueQuote(view: EditorView) {
  * styled text, the styles are closed before the break and opened again after it.
  */
 function newParagraph(format: Format) {
-  const listItem = format === "typst" ? /^\s*([-+]|\d+\.|\/) / : /^\s*([-*+]|\d+\.) /;
+  const listItem = /^\s*([-+]|\d+\.|\/) /;
   return (view: EditorView) => {
     const { state } = view;
     const head = state.selection.main.head;
-    if (format === "markdown" && continueQuote(view)) return true;
     if (insideCode(state, format, head)) return false;
     if (listItem.test(state.doc.lineAt(head).text)) return continueList(view, format);
     // (What's selected goes first.)
@@ -220,7 +219,29 @@ const lineEdges = Prec.high(
   ]),
 );
 
-export function paragraphs(format: Format) {
+/** Enter in Markdown: one line break (in lists and quotes, going on with them). */
+function newLine(view: EditorView) {
+  const { state } = view;
+  const head = state.selection.main.head;
+  if (continueQuote(view)) return true;
+  if (insideCode(state, "markdown", head)) return false;
+  if (/^\s*([-*+]|\d+\.) /.test(state.doc.lineAt(head).text)) return continueList(view, "markdown");
+  return insertNewline(view);
+}
+
+/** Paragraphs in a note; `readOnly`, where it's only shown. */
+export function paragraphs(format: Format, { readOnly = false } = {}) {
+  if (format === "markdown" && !readOnly) {
+    return [
+      lineEdges,
+      Prec.high(
+        keymap.of([
+          { key: "Enter", run: newLine },
+          { key: "Shift-Enter", run: insertNewline },
+        ]),
+      ),
+    ];
+  }
   const breaks = StateField.define<Breaks>({
     create: (state) => findBreaks(state.doc, format),
     update: (value, transaction) => (transaction.docChanged ? findBreaks(transaction.newDoc, format) : value),

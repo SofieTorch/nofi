@@ -1,8 +1,8 @@
 // Maths in Markdown notes: LaTeX, drawn by KaTeX (see tests/markdown-blocks.test.tsx › Maths).
 // Maths over several lines is drawn in place of them here; maths on one line, by livePreview.ts.
 
-import { type EditorState, type Range as Ranged, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { type EditorState, Prec, type Range as Ranged, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { findFormatting, isBeingEdited, QUOTE } from "./formatting";
@@ -92,14 +92,48 @@ function findMaths(state: EditorState): DecorationSet {
   return Decoration.set(found);
 }
 
+const drawnBlocks = StateField.define<DecorationSet>({
+  create: findMaths,
+  update: (value, transaction) => (transaction.docChanged || transaction.selection ? findMaths(transaction.state) : value),
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/**
+ * ↓ on the line above a formula goes into its code, at its start, and ↑ on the line below it, at
+ * its end: they'd go past it, as it has no lines of its own while it's drawn.
+ */
+function intoMaths(down: boolean) {
+  return (view: EditorView) => {
+    const { state } = view;
+    const { head, empty } = state.selection.main;
+    if (!empty || state.selection.ranges.length > 1) return false;
+    const line = state.doc.lineAt(head);
+    // (On a wrapped line, from its row next to the formula.)
+    const cursor = view.coordsAtPos(head, state.selection.main.assoc < 0 ? -1 : 1);
+    const edge = down ? view.coordsAtPos(line.to, -1) : view.coordsAtPos(line.from, 1);
+    if (cursor && edge && (down ? edge.top >= cursor.bottom - 1 : edge.bottom <= cursor.top + 1)) return false;
+    let target: number | null = null;
+    state.field(drawnBlocks).between(Math.max(0, line.from - 1), Math.min(state.doc.length, line.to + 1), (from, to) => {
+      // (In a quote, after its mark.)
+      if (down && from === line.to + 1) target = from + (QUOTE.exec(state.doc.lineAt(from).text)?.[0].length ?? 0);
+      if (!down && to === line.from - 1) target = to;
+    });
+    if (target === null) return false;
+    view.dispatch({ selection: { anchor: target }, scrollIntoView: true, userEvent: "select" });
+    return true;
+  };
+}
+
 /** Maths over several lines, in Markdown notes. */
 export function mathsBlocks() {
   return [
-    StateField.define<DecorationSet>({
-      create: findMaths,
-      update: (value, transaction) => (transaction.docChanged || transaction.selection ? findMaths(transaction.state) : value),
-      provide: (field) => EditorView.decorations.from(field),
-    }),
+    drawnBlocks,
+    Prec.high(
+      keymap.of([
+        { key: "ArrowDown", run: intoMaths(true) },
+        { key: "ArrowUp", run: intoMaths(false) },
+      ]),
+    ),
     EditorView.theme({
       ".cm-maths-block": { cursor: "pointer" },
       // (A long formula scrolls on its own, rather than running out of the note.)

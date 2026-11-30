@@ -1,7 +1,8 @@
 // Blocks: the pieces of a note that can be moved around, like Notion's. A heading, a paragraph,
 // a list item (with what's nested under it), a code block, a table or other #function(…) block,
 // an equation, columns, a Markdown quote or table. Each covers whole lines. Moving one keeps the
-// text tidy: paragraphs stay a blank line apart (or they'd run together), list items don't.
+// text tidy: paragraphs stay a blank line apart (or they'd run together), list items don't. In
+// Markdown, where Enter is one line break, each line of a paragraph is moved on its own.
 
 import RULE from "./checklistRule.typ?raw";
 import { matchingClose } from "./drawnBlocks";
@@ -22,7 +23,11 @@ type Line = Range & { text: string };
 const isBlank = (line: Line) => line.text.trim() === "";
 const indentOf = (line: Line) => /^\s*/.exec(line.text)![0].length;
 
-export function findBlocks(text: string, format: Format): Block[] {
+/** The blocks that are moved, each with a handle: a note's blocks, but Markdown's paragraphs line by line. */
+export const movableBlocks = (text: string, format: Format) => findBlocks(text, format, format === "markdown");
+
+/** A note's blocks. `byLine`: each line of a paragraph is one (styles across lines keep them together). */
+export function findBlocks(text: string, format: Format, byLine = false): Block[] {
   const typst = format === "typst";
   const lines: Line[] = [];
   let at = 0;
@@ -96,7 +101,7 @@ export function findBlocks(text: string, format: Format): Block[] {
       while (end + 1 < lines.length && lines[end + 1].text.startsWith(mark)) end++;
     } else {
       kind = typst && /^\$/.test(line.text) ? "other" : "paragraph";
-      while (end + 1 < lines.length && !isBlank(lines[end + 1]) && !startsAnother(lines[end + 1]) && !isSkipped(lines[end + 1])) {
+      while (!byLine && end + 1 < lines.length && !isBlank(lines[end + 1]) && !startsAnother(lines[end + 1]) && !isSkipped(lines[end + 1])) {
         end++;
       }
     }
@@ -115,8 +120,16 @@ export function findBlocks(text: string, format: Format): Block[] {
   return blocks;
 }
 
-/** Paragraphs need a blank line around them, or they'd run into what's next to them. */
-const needsBlank = (a: Block, b: Block) => a.kind === "paragraph" || b.kind === "paragraph";
+/**
+ * Whether two blocks, one after the other, need a blank line between them. In Typst, a paragraph
+ * does, or it'd run into what's next to it. In Markdown, its lines can be together; but after a
+ * list, a quote or a table it'd be part of it, and before a quote or a table it's kept apart too.
+ */
+function needsBlank(above: Block, below: Block, format: Format) {
+  if (format === "typst") return above.kind === "paragraph" || below.kind === "paragraph";
+  if (below.kind === "paragraph") return above.kind === "list" || above.kind === "other";
+  return above.kind === "paragraph" && below.kind === "other";
+}
 
 const lineStartAt = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
 const lineEndAt = (text: string, pos: number) => (text.indexOf("\n", pos) + 1 || text.length + 1) - 1;
@@ -124,14 +137,14 @@ const blankBetween = (text: string, from: number, to: number) => text.slice(from
 
 /**
  * What to take out of a text to remove a block: its lines, and a blank line it leaves doubled.
- * Taken from between two paragraphs (with no blank lines around), it leaves one, so they don't
- * run together.
+ * Taken from between two that need one apart (with no blank lines around), it leaves one, so they
+ * don't run together.
  */
-export function removalOf(text: string, block: Block, blocks: Block[] = []): Range & { insert: string } {
+export function removalOf(text: string, block: Block, blocks: Block[] = [], format: Format = "typst"): Range & { insert: string } {
   let { from, to } = block;
   const previous = [...blocks].reverse().find((b) => b.to < block.from);
   const next = blocks.find((b) => b.from > block.to);
-  if (previous && next && previous.to === block.from - 1 && next.from === block.to + 1 && needsBlank(previous, next)) {
+  if (previous && next && previous.to === block.from - 1 && next.from === block.to + 1 && needsBlank(previous, next, format)) {
     return { from, to: to + 1, insert: "\n" };
   }
   if (to < text.length) {
@@ -148,6 +161,11 @@ export function removalOf(text: string, block: Block, blocks: Block[] = []): Ran
   return { from, to, insert: "" };
 }
 
+/** Whether a block has blank lines (or the text's start or end) on both sides. */
+const standsAlone = (text: string, block: Block) =>
+  (block.from === 0 || blankBetween(text, lineStartAt(text, block.from - 1), block.from - 1)) &&
+  (block.to + 1 >= text.length || blankBetween(text, block.to + 1, lineEndAt(text, block.to + 1)));
+
 /**
  * What to put into a text to drop a block there: where, the text (the block's, with the line
  * breaks it needs around it), and where in that the block itself starts.
@@ -160,23 +178,28 @@ export function insertionOf(
   drop: Drop,
   /** The block being moved, when it's in this same text (it doesn't count as a neighbour). */
   self?: Block,
+  format: Format = "typst",
 ): { at: number; insert: string; start: number } {
   const others = blocks.filter((b) => !self || b.from !== self.from);
   const target = drop.block;
+  // In Markdown, a line with blank lines around it keeps them (but between two lines, it's with them).
+  const alone = format === "markdown" && !!self && standsAlone(text, self);
+  const apart = (above: Block, below: Block, atBlank: boolean) =>
+    needsBlank(above, below, format) || (alone && atBlank && (above.kind === "paragraph" || below.kind === "paragraph"));
   if (drop.side === "before") {
     const at = target.from;
     const prevBlank = at === 0 || blankBetween(text, lineStartAt(text, at - 1), at - 1);
     const previous = [...others].reverse().find((b) => b.to < at);
-    const prefix = !prevBlank && previous && needsBlank(moved, previous) ? "\n" : "";
-    const suffix = needsBlank(moved, target) ? "\n\n" : "\n";
+    const prefix = !prevBlank && previous && apart(previous, moved, prevBlank) ? "\n" : "";
+    const suffix = apart(moved, target, prevBlank) ? "\n\n" : "\n";
     return { at, insert: prefix + movedText + suffix, start: prefix.length };
   }
   const at = target.to;
   const nextStart = at + 1;
   const nextBlank = nextStart >= text.length || blankBetween(text, nextStart, lineEndAt(text, nextStart));
   const next = others.find((b) => b.from > at);
-  const prefix = needsBlank(moved, target) ? "\n\n" : "\n";
-  const suffix = !nextBlank && next && needsBlank(moved, next) ? "\n" : "";
+  const prefix = apart(target, moved, nextBlank) ? "\n\n" : "\n";
+  const suffix = !nextBlank && next && apart(moved, next, nextBlank) ? "\n" : "";
   return { at, insert: prefix + movedText + suffix, start: prefix.length };
 }
 
@@ -189,10 +212,10 @@ export function staysPut(blocks: Block[], block: Block, drop: Drop) {
 
 /** Moves a block within a text: the new text, and where the block starts in it. */
 export function moveBlock(text: string, format: Format, block: Block, drop: Drop): { text: string; cursor: number } {
-  const blocks = findBlocks(text, format);
+  const blocks = movableBlocks(text, format);
   if (staysPut(blocks, block, drop)) return { text, cursor: block.from };
-  const removal = removalOf(text, block, blocks);
-  const insertion = insertionOf(text, blocks, block, text.slice(block.from, block.to), drop, block);
+  const removal = removalOf(text, block, blocks, format);
+  const insertion = insertionOf(text, blocks, block, text.slice(block.from, block.to), drop, block, format);
   if (insertion.at > removal.from && insertion.at < removal.to) return { text, cursor: block.from };
   const removed = removal.to - removal.from - removal.insert.length;
   if (insertion.at <= removal.from) {

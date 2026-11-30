@@ -34,9 +34,9 @@ async function openNote(name = "Paper.typ", first = true) {
 }
 
 const text = (view: EditorView) => view.state.doc.toString();
-/** The note's lines as shown (headings without their = or #). */
+/** The note's lines as shown (headings without their = or #; not blank ones, which Markdown shows). */
 const shownLines = (editor: HTMLElement) =>
-  [...editor.querySelectorAll(":scope > .cm-line")].map((line) => line.textContent!.replace(/^[=#]+ /, ""));
+  [...editor.querySelectorAll(":scope > .cm-line")].map((line) => line.textContent!.replace(/^[=#]+ /, "")).filter(Boolean);
 const arrowOf = (editor: HTMLElement, heading: string) =>
   within(within(editor).getByText(heading).closest<HTMLElement>(".cm-line")!).getByRole("button", { name: /section/ });
 

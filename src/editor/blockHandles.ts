@@ -7,7 +7,7 @@
 
 import { Prec } from "@codemirror/state";
 import { BlockType, EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
-import { type Block, type Drop, findBlocks, insertionOf, removalOf, staysPut } from "./blocks";
+import { type Block, type Drop, findBlocks, insertionOf, movableBlocks, removalOf, staysPut } from "./blocks";
 import { findColumns } from "./columns";
 import type { Format } from "./formatting";
 import { foldedSections, foldsAfterMove } from "./headingFolds";
@@ -43,7 +43,7 @@ export function placeInNote(view: EditorView): { note: EditorView; offset: numbe
 
 /** The blocks of an editor's text; a collapsed heading is one block with what it hides. */
 function blocksOf(view: EditorView) {
-  const blocks = findBlocks(view.state.doc.toString(), placeOf(view).format);
+  const blocks = movableBlocks(view.state.doc.toString(), placeOf(view).format);
   for (const section of foldedSections(view.state)) {
     const heading = blocks.find((b) => b.from === section.from);
     const inside = blocks.filter((b) => b.from > section.from && b.from <= section.to);
@@ -115,9 +115,9 @@ function move(source: EditorView, block: Block, target: Target): number | null {
   const same = source === target.view;
   const sourceBlocks = blocksOf(source);
   const movedText = sourceText.slice(block.from, block.to);
-  const removal = removalOf(sourceText, block, sourceBlocks);
+  const removal = removalOf(sourceText, block, sourceBlocks, from.format);
   const insertion = target.drop
-    ? insertionOf(targetText, blocksOf(target.view), block, movedText, target.drop, same ? block : undefined)
+    ? insertionOf(targetText, blocksOf(target.view), block, movedText, target.drop, same ? block : undefined, from.format)
     : // Into an empty column.
       { at: targetText.length, insert: movedText, start: 0 };
   const removeFrom = removal.from + fromOffset;
@@ -156,7 +156,7 @@ function moveBeside(source: EditorView, block: Block, view: EditorView, beside: 
   if (fromOffset === null || toOffset === null || to.note !== note) return null;
   const sourceText = source.state.doc.toString();
   const movedText = sourceText.slice(block.from, block.to);
-  const removal = removalOf(sourceText, block, blocksOf(source));
+  const removal = removalOf(sourceText, block, blocksOf(source), from.format);
   const edits = [{ from: removal.from + fromOffset, to: removal.to + fromOffset, insert: removal.insert }];
   let anchor: number;
 
@@ -423,7 +423,13 @@ class Handles {
       const place = placeOf(view);
       const offset = place.offset();
       if (offset === null) return;
-      const part = { from: block.from + offset, to: block.to + offset, kind: block.kind };
+      // (A line of a Markdown paragraph: a link is to the paragraph, as in Obsidian.)
+      const paragraph =
+        place.format === "markdown" && block.kind === "paragraph"
+          ? findBlocks(view.state.doc.toString(), "markdown").find((b) => b.from <= block.from && block.to <= b.to)
+          : undefined;
+      const { from, to } = paragraph ?? block;
+      const part = { from: from + offset, to: to + offset, kind: block.kind };
       showMenu(event.clientX, event.clientY, [{ label: "Copy link", run: () => copyLinkTo(place.note, place.format, part) }]);
     });
     handle.addEventListener("mouseenter", () => this.keep());

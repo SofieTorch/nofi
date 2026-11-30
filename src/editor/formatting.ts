@@ -361,7 +361,8 @@ function quoteAt(text: string, from: number, lineEnd: number, end: number, spans
 /**
  * Where the maths starting at a Markdown `$` ends, or -1 if it's just a dollar. `$x$` is on one
  * line, with no space just inside its dollars, nor a digit after them ("$5 and $10" are prices);
- * `$$x$$` can go on to the end of its paragraph.
+ * `$$x$$` can go on to the end of its paragraph; with its dollars alone on their lines, over blank
+ * lines too (but not out of a quote it's in).
  */
 function mathsEndAt(text: string, from: number, end: number): number {
   const display = text[from + 1] === "$";
@@ -373,6 +374,16 @@ function mathsEndAt(text: string, from: number, end: number): number {
     else if (text[i] !== "$") continue;
     else if (!display) return /\s/.test(text[i - 1]) || /\d/.test(text[i + 1] ?? "") ? -1 : i + 1;
     else if (text[i + 1] === "$" && i + 1 < limit) return i + 2;
+  }
+  const lineStart = text.lastIndexOf("\n", from - 1) + 1;
+  const mark = QUOTE.exec(text.slice(lineStart, from))?.[0] ?? "";
+  const alone = (line: string) => line.trim() === "$$";
+  if (!display || !alone(text.slice(lineStart + mark.length, lineEndAt(text, from)))) return -1;
+  for (let at = lineEndAt(text, from) + 1; at < end; at = lineEndAt(text, at) + 1) {
+    const line = text.slice(at, lineEndAt(text, at));
+    const inner = mark ? QUOTE.exec(line)?.[0] : "";
+    if (inner === undefined) return -1;
+    if (alone(line.slice(inner.length))) return at + line.indexOf("$$") + 2;
   }
   return -1;
 }

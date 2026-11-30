@@ -28,6 +28,14 @@ export async function findPaper(id: string): Promise<api.ZoteroItem | undefined>
   return library?.libraries.flatMap((l) => l.items).find((item) => item.id === id);
 }
 
+/** The papers shown in the workspace's Library (not hidden in it), each once. */
+export async function shownPapers(): Promise<api.ZoteroItem[]> {
+  const [library, hidden] = await Promise.all([api.zoteroLibrary().catch(() => null), api.getHiddenInLibrary().catch(() => [])]);
+  const papers = new Map<string, api.ZoteroItem>();
+  for (const paper of shownLibraries(library?.libraries ?? [], new Set(hidden)).flatMap((l) => l.items)) papers.set(paper.id, paper);
+  return [...papers.values()];
+}
+
 type Props = {
   /** Read again when this changes (Refresh). */
   version: number;

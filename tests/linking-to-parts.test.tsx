@@ -440,6 +440,16 @@ describe("Copy link", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Link copied");
   });
 
+  it("from a line's handle in Markdown, links to its paragraph, marked at its end as in Obsidian", async () => {
+    notes["Paper.md"] = "One\ntwo\nthree\n\nAfter";
+    const { editor, view } = await openNote("Paper.md");
+
+    await copyLinkTo(editor, "two");
+
+    await vi.waitFor(() => expect(copied).toEqual([expect.stringMatching(/^Paper\.md#\^p-[0-9a-f]{4}$/)]));
+    expect(text(view)).toMatch(/^One\ntwo\nthree \^p-[0-9a-f]{4}\n\nAfter$/);
+  });
+
   it("pasting a copied link into a note writes the link, from that note's folder", async () => {
     const { editor } = await openNote("Papers/Attention.typ");
     const view = viewOf(editor);

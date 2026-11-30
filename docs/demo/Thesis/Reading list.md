@@ -23,3 +23,11 @@ What's left to read for [chapter 2](Chapter%202%20-%20Shade%20and%20heat.typ). N
 > x^2 = _n y^2 \text { and } x\neq_n \pm y \text { then } 1 < gcd(x-y,n) < n \text { is a factor of }n
 > $$
 
+
+
+$$
+x_i^2 = N Q(x_i) = |prod_j p_j^{c{ij}}
+$$
+
+
+

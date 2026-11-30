@@ -23,3 +23,6 @@ Air at head height, not the surface temperatures satellites see, which is why th
 = For the chapter
 
 Their conclusion fits my argument almost word for word.#footnote[#link("canopy-cooling.pdf#page=2&quote=Our%20results%20suggest%20that%20trees%20cool%20streets%20most%20where%20there%20are%20fewest%20of%20them.")[canopy-cooling, p. 2]] And the cost point could justify my own sensor network.#footnote[#link("canopy-cooling.pdf#page=2&quote=A%20network%20like%20ours%20costs%20less%20than%20a%20single%20weather%20station")[canopy-cooling, p. 2]]
+
+
+

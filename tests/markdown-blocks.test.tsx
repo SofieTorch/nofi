@@ -73,6 +73,22 @@ describe("Maths", () => {
     expect(editor).not.toHaveTextContent("$$");
   });
 
+  it("is drawn over several lines with blank ones", async () => {
+    const { editor } = await open("$$\n\na + b\n\n$$\n\nAfter");
+
+    expect(drawn(editor)).toEqual(["a + b"]);
+    expect(editor).not.toHaveTextContent("$$");
+  });
+
+  describe("being written", () => {
+    it("Enter is one line, so it's drawn once it's closed and left", async () => {
+      const { editor, view } = await open("Before|");
+      await userEvent.keyboard("{Enter}$$ {Backspace}{Enter}a + b{Enter}$$ {Backspace}{Enter}After");
+      expect(text(view)).toBe("Before\n$$\na + b\n$$\nAfter");
+      expect(drawn(editor)).toEqual(["a + b"]);
+    });
+  });
+
   it("over several lines in a quote, without the quote's marks", async () => {
     const { editor } = await open("> $$\n> a + b\n> $$\n\nAfter");
 
@@ -116,6 +132,54 @@ describe("Maths", () => {
     fireEvent.mouseDown(editor.querySelector(".cm-maths-block")!, { button: 0 });
 
     expect(drawn(editor)).toEqual([]);
+  });
+
+  describe("over several lines, with the arrow keys", () => {
+    /** The note with the cursor shown as "|". */
+    const shown = (view: EditorView) => {
+      const at = view.state.selection.main.head;
+      return `${text(view).slice(0, at)}|${text(view).slice(at)}`;
+    };
+
+    it("↓ on the line above goes to its start, its code shown", async () => {
+      const { editor, view } = await open("Be|fore\n$$\na + b\n$$\nAfter");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(shown(view)).toBe("Before\n|$$\na + b\n$$\nAfter");
+      expect(drawn(editor)).toEqual([]);
+    });
+
+    it("↑ on the line below goes to its end", async () => {
+      const { editor, view } = await open("Before\n$$\na + b\n$$\nAf|ter");
+      await userEvent.keyboard("{ArrowUp}");
+      expect(shown(view)).toBe("Before\n$$\na + b\n$$|\nAfter");
+      expect(drawn(editor)).toEqual([]);
+    });
+
+    it("from a blank line, and with nothing after it, too", async () => {
+      const { view } = await open("Before\n|\n$$\na + b\n$$");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(shown(view)).toBe("Before\n\n|$$\na + b\n$$");
+    });
+
+    it("in a quote, past the quote's mark", async () => {
+      const { view } = await open("> Be|fore\n> $$\n> a + b\n> $$\n> After");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(shown(view)).toBe("> Before\n> |$$\n> a + b\n> $$\n> After");
+    });
+
+    it("from one to the next", async () => {
+      const { view } = await open("$$\na\n$$|\n$$\nb\n$$\nAfter");
+      await userEvent.keyboard("{ArrowDown}");
+      expect(shown(view)).toBe("$$\na\n$$\n|$$\nb\n$$\nAfter");
+    });
+
+    it("on a wrapped line, only from its last row (↑: its first)", async () => {
+      const { view } = await open("A long |line before\n$$\na + b\n$$\nAfter");
+      // (Its words from "line" on are on a second row.)
+      vi.spyOn(view, "coordsAtPos").mockImplementation((pos) => ({ left: 0, right: 0, top: pos > 7 ? 20 : 0, bottom: pos > 7 ? 40 : 20 }));
+      await userEvent.keyboard("{ArrowDown}");
+      expect(shown(view)).not.toContain("|$$");
+    });
   });
 
   it("with a mistake, shows its code, and what's wrong when hovered", async () => {
