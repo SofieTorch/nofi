@@ -99,7 +99,7 @@ You need:
   rustup target add wasm32-unknown-unknown
   ```
 
-- On macOS, Xcode's command-line tools. Xcode 26 is needed to build the Liquid Glass icon.
+- On macOS, Xcode's command-line tools. Xcode 26 is only needed to change the app's icon (`npm run icons`).
 
 Then:
 

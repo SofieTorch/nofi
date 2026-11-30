@@ -1,15 +1,18 @@
 // Makes the app's icons (src-tauri/icons/) from their two sources: `npm run icons`.
 //
 // - app-icon.svg, square, for Windows, Linux, iOS and Android (which round it themselves).
-// - src-tauri/icons/Typei.icon, made in Icon Composer, for macOS 26 and later: the built app takes
-//   it as it is, with its Liquid Glass (see tauri.conf.json). For the Dock while developing, and
-//   for older macOS, icon.icns is a picture of it (light), drawn by Icon Composer's own tool,
+// - src-tauri/icons/Typei.icon, made in Icon Composer, for macOS 26 and later: compiled here into
+//   src-tauri/icons/Assets.car, with its Liquid Glass (light, dark and tinted), which the built app
+//   carries (see tauri.conf.json, Info.plist). It's compiled here rather than while building the
+//   app, since Xcode's compiler for it fails on GitHub's machines. For the Dock while developing,
+//   and for older macOS, icon.icns is a picture of it (light), drawn by Icon Composer's own tool,
 //   with the margin and shadow a Mac icon has around it.
 //
-// Needs Xcode 26 (for Icon Composer's tool). Afterwards, `npm run tauri dev` shows the new icon:
-// the app's code is marked as changed, since that's where the Dock icon is built in.
-import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+// Needs Xcode 26 (26.3 is known to work; 26.6's compiler crashes on this icon). Afterwards,
+// `npm run tauri dev` shows the new icon: the app's code is marked as changed, since that's where
+// the Dock icon is built in.
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,6 +45,25 @@ try {
   const mac = join(work, "mac");
   run("npx", ["tauri", "icon", svg, "--output", mac]);
   copyFileSync(join(mac, "icon.icns"), "src-tauri/icons/icon.icns");
+
+  // The Liquid Glass icon, compiled as Tauri's bundler would: named Icon (Info.plist's CFBundleIconName).
+  const glass = join(work, "glass");
+  cpSync("src-tauri/icons/Typei.icon", join(work, "Icon.icon"), { recursive: true });
+  mkdirSync(glass);
+  const said = spawnSync(
+    "xcrun",
+    ["actool", join(work, "Icon.icon"), "--compile", glass, "--output-format", "human-readable-text", "--notices", "--warnings",
+      "--output-partial-info-plist", join(work, "partial.plist"), "--app-icon", "Icon", "--include-all-app-icons",
+      "--enable-on-demand-resources", "NO", "--development-region", "en", "--target-device", "mac",
+      "--minimum-deployment-target", "10.13", "--platform", "macosx"],
+    { encoding: "utf8" },
+  );
+  if (!existsSync(join(glass, "Assets.car"))) {
+    console.error(`\nCouldn't compile Typei.icon into Assets.car. Xcode's compiler said:\n${said.stdout}${said.stderr}`);
+    console.error("(If it says nothing useful, its helper may be stuck: `pkill -x ibtoold`, then try again.)\n");
+    process.exit(1);
+  }
+  copyFileSync(join(glass, "Assets.car"), "src-tauri/icons/Assets.car");
 
   // (The Dock icon is built into the app's code: marked as changed, so it's built again.)
   const now = new Date();
