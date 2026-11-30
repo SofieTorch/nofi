@@ -1,6 +1,6 @@
 [package]
 name = "typei"
-version = "0.2.2"
+version = "0.2.3"
 description = "Typei"
 authors = ["Sofia Toro"]
 edition = "2024"
