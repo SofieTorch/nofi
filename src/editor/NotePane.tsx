@@ -6,7 +6,7 @@ import { noteFormat } from "./formatting";
 import { openFind } from "./findInNote";
 import { goToPart } from "./noteLinks";
 import { NoteEditor } from "./NoteEditor";
-import { NoPages, PagesPane } from "./PagesPane";
+import { PagesPane } from "./PagesPane";
 import { useScrollSync } from "./scrollSync";
 import { placeReady, registerPlace, rememberPlace } from "../workspace/navigation";
 
@@ -42,7 +42,7 @@ type State =
 type Props = {
   path: string;
   autosave: Autosave;
-  /** Also show the note as pages, next to the editor. */
+  /** Also show the note as pages, next to the editor (a Typst note: others have no pages). */
   showPages: boolean;
   /** Show the note as code (a Typst note's code view), not formatted. */
   showCode?: boolean;
@@ -68,13 +68,14 @@ type Props = {
 };
 
 /** Loads one note and shows it in the editor. Saves what's waiting when it closes. */
-export function NotePane({ path, autosave, showPages, showCode = false, onHidePages, onMistakes, reveal, goTo, onEdited, onMissingPart, onWentTo, onExportPdf }: Props) {
+export function NotePane({ path, autosave, showPages: pagesOn, showCode = false, onHidePages, onMistakes, reveal, goTo, onEdited, onMissingPart, onWentTo, onExportPdf }: Props) {
   const [problems, setProblems] = useState<api.Problem[]>([]);
   const [state, setState] = useState<State>({ status: "loading" });
   // The text as typed so far, for the pages (the editor itself keeps its own copy).
   const [text, setText] = useState("");
   const view = useRef<EditorView | null>(null);
   const format = noteFormat(path) ?? "typst";
+  const showPages = pagesOn && format === "typst";
   // Scrolling the editor and the pages together.
   const editorScroller = useRef<HTMLDivElement>(null);
   const [pagesScroller, setPagesScroller] = useState<HTMLElement | null>(null);
@@ -116,7 +117,7 @@ export function NotePane({ path, autosave, showPages, showCode = false, onHidePa
     }
   };
   useScrollSync({
-    on: syncing && showPages && format === "typst",
+    on: syncing && showPages,
     view,
     editorScroller,
     pagesScroller,
@@ -292,18 +293,18 @@ export function NotePane({ path, autosave, showPages, showCode = false, onHidePa
       )}
       {showPages && (
         <div style={{ flexGrow: 1 - share, flexShrink: 1, flexBasis: 0 }} className="h-full min-w-0">
-          {format === "typst" ? <PagesPane
-              text={text}
-              path={path}
-              onJump={jumpTo}
-              onChangeText={replaceText}
-              onExport={onExportPdf}
-              onDrawn={(pages, places) => setDrawn({ pages, places })}
-              scrollerRef={setPagesScroller}
-              syncing={syncing}
-              onSyncing={changeSyncing}
-              onClose={onHidePages}
-            /> : <NoPages />}
+          <PagesPane
+            text={text}
+            path={path}
+            onJump={jumpTo}
+            onChangeText={replaceText}
+            onExport={onExportPdf}
+            onDrawn={(pages, places) => setDrawn({ pages, places })}
+            scrollerRef={setPagesScroller}
+            syncing={syncing}
+            onSyncing={changeSyncing}
+            onClose={onHidePages}
+          />
         </div>
       )}
     </div>

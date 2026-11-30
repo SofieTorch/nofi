@@ -53,6 +53,22 @@ mod listing_the_workspace {
         assert_eq!(names(&entries[0].children), vec!["attention.pdf", "data.json"]);
     }
 
+    /// (In milliseconds, as the window's dates are.)
+    #[test]
+    fn files_say_when_they_were_created_and_updated_folders_dont() {
+        let workspace = workspace();
+        add_file(&workspace, "ideas.md");
+        add_folder(&workspace, "Papers");
+        let updated = std::time::UNIX_EPOCH + std::time::Duration::from_millis(4_000_000_000_123);
+        fs::File::options().write(true).open(workspace.path().join("ideas.md")).unwrap().set_modified(updated).unwrap();
+
+        let entries = list(&workspace);
+
+        assert_eq!((entries[0].created, entries[0].modified), (None, None));
+        assert_eq!(entries[1].modified, Some(4_000_000_000_123));
+        assert!(entries[1].created.is_some_and(|created| created > 0 && created < 4_000_000_000_123));
+    }
+
     #[test]
     fn files_and_folders_in_the_workspace_are_listed() {
         let workspace = workspace();

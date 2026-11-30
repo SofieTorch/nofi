@@ -193,13 +193,40 @@ describe("The page view", () => {
     expect(within(pages).getAllByRole("img")).toHaveLength(1);
   });
 
-  it("Markdown notes have no pages", async () => {
+  it("Markdown notes have no pages: the preview isn't shown beside them, even left on", async () => {
     vi.mocked(api.getShowPages).mockResolvedValue(true);
 
     await openNote("Todo.md");
 
-    expect(pageView()).toHaveTextContent("Pages are only for Typst notes.");
+    expect(pageView()).not.toBeInTheDocument();
+    expect(screen.queryByRole("separator", { name: "Resize the note and its pages" })).not.toBeInTheDocument();
     expect(api.renderPages).not.toHaveBeenCalled();
+  });
+
+  it("left on, it's shown again when going from a Markdown note to a Typst one", async () => {
+    vi.mocked(api.getShowPages).mockResolvedValue(true);
+    await openNote("Todo.md");
+
+    await userEvent.click(screen.getByRole("button", { name: "Paper.typ" }));
+
+    expect(await findPages()).toHaveLength(1);
+  });
+
+  it("in a Markdown note, the command palette doesn't offer it", async () => {
+    await openNote("Todo.md");
+
+    await chooseInMenu("View › Command Palette…");
+    await userEvent.keyboard("Preview");
+
+    expect(screen.queryByText(/(Show|Hide) Preview/)).not.toBeInTheDocument();
+  });
+
+  it("in a Markdown note, View › Show Preview changes nothing (it would be unseen)", async () => {
+    await openNote("Todo.md");
+
+    await chooseInMenu("View › Show Preview");
+
+    expect(api.saveShowPages).not.toHaveBeenCalled();
   });
 });
 

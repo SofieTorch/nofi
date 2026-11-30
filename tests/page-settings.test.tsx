@@ -198,8 +198,6 @@ describe("Page settings", () => {
   it("Markdown notes have no page settings", async () => {
     await openNote("Todo.md");
 
-    await screen.findByRole("region", { name: "Pages" });
-
     expect(screen.queryByRole("button", { name: "Page settings" })).not.toBeInTheDocument();
   });
 });

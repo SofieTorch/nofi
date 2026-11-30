@@ -604,15 +604,3 @@ function farFromView(piece: Piece, size: api.PagePicture | undefined, content: H
   const bottom = top + piece.height * perPoint;
   return bottom < view.top - view.height || top > view.bottom + view.height || right < view.left - view.width || left > view.right + view.width;
 }
-
-/** Shown instead of pages for notes Typst can't draw. */
-export function NoPages() {
-  return (
-    <section
-      aria-label="Pages"
-      className="flex h-full items-center justify-center bg-neutral-100 p-6 text-sm text-neutral-400"
-    >
-      Pages are only for Typst notes.
-    </section>
-  );
-}

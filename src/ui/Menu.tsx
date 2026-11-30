@@ -1,3 +1,4 @@
+import { mdiCheck } from "@mdi/js";
 import { Icon } from "@mdi/react";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -8,8 +9,12 @@ export type MenuItem = {
   danger?: boolean;
   /** Shown, but can't be chosen (it would do nothing). */
   disabled?: boolean;
+  /** One of several to choose from: whether it's the one in use (it has a check mark). */
+  checked?: boolean;
   /** A line above it, starting a group of items. */
   divider?: boolean;
+  /** A small header above it, saying what the items from here are for. */
+  header?: string;
   run: () => void;
 };
 
@@ -22,12 +27,16 @@ type Props = {
   onClose: () => void;
 };
 
+/** What can be chosen in a menu. */
+const choices = ":is([role=menuitem], [role=menuitemradio]):not(:disabled)";
+
 /** A right-click menu: a small floating card at the mouse. Escape or a click elsewhere closes it. */
 export function Menu({ label, at, items, onClose }: Props) {
   const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    menu.current?.querySelector<HTMLElement>("[role=menuitem]:not(:disabled)")?.focus();
+    const first = menu.current?.querySelector<HTMLElement>("[aria-checked=true]") ?? menu.current?.querySelector<HTMLElement>(choices);
+    first?.focus();
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
@@ -51,7 +60,7 @@ export function Menu({ label, at, items, onClose }: Props) {
       onKeyDown={(event) => {
         if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
         event.preventDefault();
-        const all = [...(menu.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)") ?? [])];
+        const all = [...(menu.current?.querySelectorAll<HTMLElement>(choices) ?? [])];
         const at = all.indexOf(document.activeElement as HTMLElement);
         all[(at + (event.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
       }}
@@ -60,9 +69,15 @@ export function Menu({ label, at, items, onClose }: Props) {
     >
       {items.map((item) => [
         item.divider && <div key={`${item.label}-divider`} role="separator" className="mx-1 my-1 h-px bg-neutral-100" />,
+        item.header && (
+          <p key={`${item.label}-header`} className="px-2 pt-1 pb-0.5 text-[11px] tracking-wide text-neutral-400 uppercase">
+            {item.header}
+          </p>
+        ),
         <button
           key={item.label}
-          role="menuitem"
+          role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+          aria-checked={item.checked}
           disabled={item.disabled}
           onClick={() => {
             onClose();
@@ -72,6 +87,7 @@ export function Menu({ label, at, items, onClose }: Props) {
         >
           {item.icon && <Icon path={item.icon} size="15px" className={item.danger || item.disabled ? undefined : "text-neutral-500"} />}
           {item.label}
+          {item.checked && <Icon path={mdiCheck} size="15px" className="ml-auto shrink-0 text-neutral-500" />}
         </button>,
       ])}
     </div>,

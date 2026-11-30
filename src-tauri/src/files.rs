@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -20,6 +21,9 @@ pub struct FileEntry {
     pub path: String,
     pub kind: EntryKind,
     pub children: Vec<FileEntry>,
+    /// When a file was created and last updated, in milliseconds since 1970 (not said for folders).
+    pub created: Option<u64>,
+    pub modified: Option<u64>,
 }
 
 /// A PDF's annotations are kept beside it: `attention.pdf` has `attention.annotations.json`.
@@ -51,9 +55,14 @@ fn list_folder(folder: &Path, relative: &str) -> io::Result<Vec<FileEntry>> {
         let path = if relative.is_empty() { name.clone() } else { format!("{relative}/{name}") };
         let entry = if item.file_type()?.is_dir() || item.path().is_dir() {
             let children = list_folder(&item.path(), &path)?;
-            FileEntry { name, path, kind: EntryKind::Folder, children }
+            FileEntry { name, path, kind: EntryKind::Folder, children, created: None, modified: None }
         } else {
-            FileEntry { name, path, kind: EntryKind::File, children: vec![] }
+            // (Some systems don't say when files were created: then it's when they were updated.)
+            let (created, modified) = match fs::metadata(item.path()) {
+                Ok(data) => (millis(data.created().or_else(|_| data.modified())), millis(data.modified())),
+                Err(_) => (None, None),
+            };
+            FileEntry { name, path, kind: EntryKind::File, children: vec![], created, modified }
         };
         entries.push(entry);
     }
@@ -62,6 +71,10 @@ fn list_folder(folder: &Path, relative: &str) -> io::Result<Vec<FileEntry>> {
         folders_first.then_with(|| natural_cmp(&a.name, &b.name))
     });
     Ok(entries)
+}
+
+fn millis(time: io::Result<SystemTime>) -> Option<u64> {
+    Some(time.ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
 }
 
 /// Compares names the way people expect: ignoring case, and "2" before "10".

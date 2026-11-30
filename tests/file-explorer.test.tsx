@@ -344,6 +344,61 @@ describe("File explorer: pinned or auto-hidden", () => {
     expect(pinButton()).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("hides when unpinned even if it was pinned while shown by hovering (the mouse still on its button)", async () => {
+    await renderOpenWorkspace();
+    await userEvent.click(pinButton());
+    await userEvent.hover(hoverEdge());
+    await userEvent.click(pinButton());
+
+    await userEvent.click(pinButton());
+
+    expect(explorer()).not.toBeInTheDocument();
+  });
+
+  it("hides when unpinned even if it was searched while pinned", async () => {
+    await renderOpenWorkspace();
+    await userEvent.click(screen.getByRole("button", { name: "Search the workspace" }));
+
+    await userEvent.click(pinButton());
+
+    expect(explorer()).not.toBeInTheDocument();
+  });
+
+  /** (The same panel throughout: made again, it would vanish at once, and lose where it's scrolled.) */
+  it("slides out when unpinned, and the window's buttons fade with it", async () => {
+    await renderOpenWorkspace();
+    const panel = explorer()!;
+
+    await userEvent.click(pinButton());
+
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveClass("transition-[translate,opacity]", "-translate-x-[calc(100%+1rem)]");
+    await vi.waitFor(() => expect(api.showWindowButtons).toHaveBeenLastCalledWith(false, true));
+  });
+
+  it("stays the same panel when pinned again", async () => {
+    await renderOpenWorkspace();
+    const panel = explorer()!;
+    await userEvent.click(pinButton());
+    await userEvent.hover(hoverEdge());
+
+    await userEvent.click(pinButton());
+
+    expect(explorer()).toBe(panel);
+  });
+
+  it("after it's unpinned, shows up again once the mouse comes back to its edge", async () => {
+    await renderOpenWorkspace();
+    await userEvent.click(pinButton());
+    await userEvent.hover(hoverEdge());
+    await userEvent.click(pinButton());
+    await userEvent.click(pinButton());
+
+    await userEvent.hover(hoverEdge());
+
+    expect(explorer()).toBeInTheDocument();
+  });
+
   it("can be unpinned and pinned again with View › Pin File Explorer", async () => {
     await renderOpenWorkspace();
 

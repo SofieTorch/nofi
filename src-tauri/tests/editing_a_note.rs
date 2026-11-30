@@ -127,6 +127,24 @@ mod saving_a_note {
     }
 
     /// If the note was deleted outside the app while open, what was typed is still kept.
+    /// It's swapped for a new file, which would count as created then (the explorer sorts by it).
+    #[test]
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    fn keeps_when_the_note_was_created_but_not_when_it_was_updated() {
+        let workspace = workspace_with(&[("Ideas.typ", "First draft.")]);
+        let dates = || {
+            let saved = fs::metadata(workspace.path().join("Ideas.typ")).unwrap();
+            (saved.created().unwrap(), saved.modified().unwrap())
+        };
+        let (created, modified) = dates();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        save_note(workspace.path(), "Ideas.typ", "Second draft.").unwrap();
+
+        assert_eq!(dates().0, created);
+        assert!(dates().1 > modified);
+    }
+
     #[test]
     fn brings_back_a_note_deleted_while_it_was_open() {
         let workspace = workspace_with(&[]);

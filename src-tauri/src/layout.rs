@@ -70,6 +70,22 @@ pub struct ExplorerLayout {
     /// Which of the sidebar's sections are folded away (all open at first).
     #[serde(default)]
     pub collapsed: Collapsed,
+    /// How its files are ordered (by name at first).
+    #[serde(default)]
+    pub order: FileOrder,
+}
+
+/// How the explorer's files are ordered; folders stay on top, by name.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FileOrder {
+    #[default]
+    Name,
+    NameReversed,
+    UpdatedNewest,
+    UpdatedOldest,
+    CreatedNewest,
+    CreatedOldest,
 }
 
 /// The sidebar's sections, each folded away or not.

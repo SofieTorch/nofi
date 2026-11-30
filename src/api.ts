@@ -107,7 +107,13 @@ export type FileEntry = {
   path: string;
   kind: "file" | "folder";
   children: FileEntry[];
+  /** When a file was created and last updated, in milliseconds (not said for folders). */
+  created?: number | null;
+  modified?: number | null;
 };
+
+/** How the explorer's files are ordered; folders stay on top, by name. */
+export type FileOrder = "name" | "name-reversed" | "updated-newest" | "updated-oldest" | "created-newest" | "created-oldest";
 
 /** Everything in the open workspace except hidden files, folders first, sorted by name. */
 export function listFiles(): Promise<FileEntry[]> {
@@ -120,6 +126,8 @@ export type ExplorerLayout = {
   mode: "pinned" | "auto-hide";
   /** Which of its sections are folded away (all open if not said). */
   collapsed?: { files: boolean; library: boolean };
+  /** How its files are ordered (by name if not said). */
+  order?: FileOrder;
 };
 
 /** The explorer layout saved for the open workspace (pinned on the left if never changed). */

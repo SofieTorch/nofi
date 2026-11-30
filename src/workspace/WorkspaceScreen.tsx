@@ -8,6 +8,7 @@ import type {
   EditorSettings,
   ExplorerLayout,
   FileEntry,
+  FileOrder,
   NoteFormat,
   Workspace,
 } from "../api";
@@ -1111,11 +1112,16 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     openNote(path, { newPane });
   }
 
-  const togglePinned = () =>
+  const togglePinned = () => {
+    // Unpinned, it goes out of view until the mouse comes to its edge again, even with the mouse
+    // still over it (on its button).
+    setHovering(false);
+    setSearchShown(false);
     changeLayout((l) => ({
       ...l,
       mode: l.mode === "pinned" ? "auto-hide" : "pinned",
     }));
+  };
   const moveToOtherSide = () =>
     changeLayout((l) => ({ ...l, side: l.side === "left" ? "right" : "left" }));
 
@@ -1126,7 +1132,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       if (action === "new-board") newNote("board");
       if (action === "toggle-explorer-pinned") togglePinned();
       if (action === "move-explorer-to-other-side") moveToOtherSide();
-      if (action === "toggle-pages") toggleShowPages();
+      // (A Markdown note has no pages: it would be switched unseen.)
+      if (action === "toggle-pages" && noteFormat(activePath(panesRef.current) ?? "") !== "markdown") toggleShowPages();
       if (action === "toggle-code") toggleCode();
       if (action === "undo" || action === "redo") undoOrRedo(action);
       if (action === "show-suggestions") showSuggestions();
@@ -1146,6 +1153,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
   // Don't show anything until we know where the explorer goes, so it doesn't jump.
   if (!layout) return null;
 
+  const pinned = layout.mode === "pinned";
   const explorerProps = {
     layout,
     files,
@@ -1181,6 +1189,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     reveal: revealInExplorer,
     onMove: moveInto,
     workspaceName: workspace.name,
+    onOrder: (order: FileOrder) => changeLayout((l) => ({ ...l, order })),
     onToggleSection: toggleSection,
     onOpenPaper: openPaper,
     search: {
@@ -1229,10 +1238,14 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     { label: "File: New Board", run: () => newNote("board") },
     { label: "File: New Markdown Note", run: () => newNote("markdown") },
     { label: "File: Export as PDF…", run: () => exportPdf() },
-    {
-      label: `View: ${showPages ? "Hide" : "Show"} Preview`,
-      run: toggleShowPages,
-    },
+    ...(noteFormat(openPath ?? "") !== "markdown"
+      ? [
+          {
+            label: `View: ${showPages ? "Hide" : "Show"} Preview`,
+            run: toggleShowPages,
+          },
+        ]
+      : []),
     ...(noteFormat(activePath(panes) ?? "") === "typst"
       ? [
           {
@@ -1256,30 +1269,31 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       <div
         className={`relative flex min-h-0 flex-1 ${layout.side === "right" ? "flex-row-reverse" : ""}`}
       >
-        {layout.mode === "pinned" ? (
-          <FileExplorer {...explorerProps} floating={false} visible />
-        ) : (
-          <div
-            aria-label="Show file explorer"
-            data-side={layout.side}
-            onMouseEnter={() => setHovering(true)}
-            onMouseLeave={() => {
-              setHovering(false);
-              setSearchShown(false);
-            }}
-            // On the left it lies over the panes' edge, taking no room of its own (nothing's there
-            // but the tabs' padding); on the right it keeps its own, off the panes' scrollbars.
-            className={`z-10 h-full w-2 shrink-0 ${layout.side === "left" ? "absolute inset-y-0 left-0" : "relative"}`}
-          >
-            {/* Always mounted so it can animate out and keeps its open folders.
-                Stays out while a new note is being named, so the name field doesn't vanish. */}
-            <FileExplorer
-              {...explorerProps}
-              floating
-              visible={hovering || !!renamingPath || searchShown}
-            />
-          </div>
-        )}
+        {/* (The same panel pinned or floating, so it slides out when it's unpinned, and keeps its
+            open folders and where it's scrolled.) */}
+        <div
+          aria-label={pinned ? undefined : "Show file explorer"}
+          data-side={layout.side}
+          onMouseEnter={() => setHovering(true)}
+          onMouseLeave={() => {
+            setHovering(false);
+            setSearchShown(false);
+          }}
+          // Floating, on the left it lies over the panes' edge, taking no room of its own (nothing's
+          // there but the tabs' padding); on the right it keeps its own, off the panes' scrollbars.
+          className={
+            pinned
+              ? "h-full shrink-0"
+              : `z-10 h-full w-2 shrink-0 ${layout.side === "left" ? "absolute inset-y-0 left-0" : "relative"}`
+          }
+        >
+          {/* Stays out while a new note is being named, so the name field doesn't vanish. */}
+          <FileExplorer
+            {...explorerProps}
+            floating={!pinned}
+            visible={pinned || hovering || !!renamingPath || searchShown}
+          />
+        </div>
         <main className="relative min-w-0 flex-1 overflow-hidden">
           <Panes
             layout={panes}

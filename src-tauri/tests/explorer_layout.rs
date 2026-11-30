@@ -16,6 +16,7 @@ const RIGHT_AND_AUTO_HIDDEN: ExplorerLayout = ExplorerLayout {
     side: Side::Right,
     mode: ExplorerMode::AutoHide,
     collapsed: Collapsed { files: false, library: true },
+    order: FileOrder::UpdatedNewest,
 };
 
 #[test]
@@ -24,7 +25,7 @@ fn a_new_workspace_shows_the_explorer_pinned_on_the_left() {
 
     let layout = load_explorer_layout(workspace.path());
 
-    assert_eq!(layout, ExplorerLayout { side: Side::Left, mode: ExplorerMode::Pinned, collapsed: Collapsed::default() });
+    assert_eq!(layout, ExplorerLayout { side: Side::Left, mode: ExplorerMode::Pinned, collapsed: Collapsed::default(), order: FileOrder::Name });
 }
 
 #[test]
@@ -32,6 +33,17 @@ fn every_section_is_open_at_first() {
     let workspace = workspace();
 
     assert_eq!(load_explorer_layout(workspace.path()).collapsed, Collapsed { files: false, library: false });
+}
+
+/// As the window says them.
+#[test]
+fn the_files_orders_are_by_name_and_by_when_they_were_updated_or_created_each_both_ways() {
+    let names = ["name", "name-reversed", "updated-newest", "updated-oldest", "created-newest", "created-oldest"];
+
+    for name in names {
+        let order: FileOrder = serde_json::from_value(name.into()).unwrap();
+        assert_eq!(serde_json::to_value(order).unwrap(), name);
+    }
 }
 
 /// Layouts saved before the sidebar had sections still open the same way.
@@ -47,6 +59,7 @@ fn a_layout_saved_before_there_were_sections_keeps_its_side_and_mode() {
     let layout = load_explorer_layout(workspace.path());
 
     assert_eq!((layout.side, layout.mode, layout.collapsed), (Side::Right, ExplorerMode::AutoHide, Collapsed::default()));
+    assert_eq!(layout.order, FileOrder::Name);
 }
 
 #[test]

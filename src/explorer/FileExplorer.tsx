@@ -1,16 +1,18 @@
 import { mdiChevronRight, mdiCogOutline, mdiCollapseAllOutline, mdiFilePlusOutline, mdiFolderPlusOutline, mdiMagnify, mdiRefresh } from "@mdi/js";
 import { Icon } from "@mdi/react";
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api";
-import type { ExplorerLayout, FileEntry, SidebarSizes, ZoteroItem } from "../api";
+import type { ExplorerLayout, FileEntry, FileOrder, SidebarSizes, ZoteroItem } from "../api";
 import { IconButton } from "../ui/IconButton";
 import { sidebarLeft } from "../ui/icons";
+import { Menu } from "../ui/Menu";
 import { FileMenu } from "./FileMenu";
 import { DRAGGED_PATH, draggedPaths, FileTree, opens, type Renaming } from "./FileTree";
 import { isMac } from "../ui/platform";
 import { addressIn, linkName } from "./links";
 import { Library } from "./Library";
 import { NewLinkDialog } from "./NewLinkDialog";
+import { inOrder, ORDERS } from "./order";
 import { SearchPanel } from "./SearchPanel";
 import { just, outermost, rangeTo, rowsShown, type Selection, toggled } from "./selection";
 import type { Match } from "./searchWorkspace";
@@ -33,7 +35,7 @@ type Props = {
   floating: boolean;
   /** Only false while floating and not hovered: then it's out of view and can't be clicked. */
   visible: boolean;
-  /** The workspace's files; null while they're still loading. */
+  /** The workspace's files, by name; null while they're still loading. */
   files: FileEntry[] | null;
   /** Why the files couldn't be listed, if they couldn't. */
   error?: string;
@@ -68,6 +70,8 @@ type Props = {
   onStartRenaming: (path: string) => void;
   /** Delete (right-click, or the keyboard): asks first, unless it's just an empty folder. */
   onDelete: (paths: string[]) => void;
+  /** Changes the order of the files (the Files settings). */
+  onOrder: (order: FileOrder) => void;
   /** Folds a section away, or opens it again. */
   onToggleSection: (section: Section) => void;
   /** Opens a Zotero paper's PDF. */
@@ -108,13 +112,16 @@ export function FileExplorer({
   onMove,
   onStartRenaming,
   onDelete,
+  onOrder,
   onToggleSection,
   onOpenPaper,
   search,
 }: Props) {
   const onSelect = (path: string | null) => onSelection(just(path));
   const nav = useRef<HTMLElement>(null);
-  const rows = rowsShown(files ?? [], openFolders);
+  const order = layout.order ?? "name";
+  const ordered = useMemo(() => files && inOrder(files, order), [files, order]);
+  const rows = rowsShown(ordered ?? [], openFolders);
   const rowOf = (path: string) => [...(nav.current?.querySelectorAll<HTMLElement>("button[data-path]") ?? [])].find((row) => row.dataset.path === path);
   const revealed = useRef(reveal);
   useEffect(() => {
@@ -123,7 +130,7 @@ export function FileExplorer({
     if (!row) return;
     revealed.current = reveal;
     row.scrollIntoView?.({ block: "nearest" });
-  }, [reveal, files, openFolders]);
+  }, [reveal, ordered, openFolders]);
   // (What's gone, or hidden in a closed folder, isn't moved or deleted with the rest.)
   const shown = selection.paths.filter((path) => rows.includes(path));
   const several: ReadonlySet<string> = new Set(shown.length > 1 ? shown : []);
@@ -138,6 +145,10 @@ export function FileExplorer({
   const [readLibrary, setReadLibrary] = useState(0);
   /** Whether the Library's search field is shown. */
   const [searching, setSearching] = useState(false);
+  /** Where the Files settings are open, if they are; and whether they were as the mouse went down (which closes them). */
+  const [filesSettings, setFilesSettings] = useState<{ x: number; y: number } | null>(null);
+  const filesSettingsWereOpen = useRef(false);
+  const closeFilesSettings = useCallback(() => setFilesSettings(null), []);
   /** Where the Library's settings are open, if they are. */
   const [librarySettings, setLibrarySettings] = useState<{ x: number; y: number } | null>(null);
   const openLibrarySettings = (at: { x: number; y: number } | null) => {
@@ -361,7 +372,20 @@ export function FileExplorer({
           <>
             <IconButton icon={mdiFilePlusOutline} label="New note" onClick={() => onNewNote()} />
             <IconButton icon={mdiFolderPlusOutline} label="New folder" onClick={() => onNewFolder()} />
-            <IconButton icon={mdiCollapseAllOutline} label="Collapse folders" onClick={onCollapseAll} />
+            <span onPointerDown={() => (filesSettingsWereOpen.current = !!filesSettings)}>
+              <IconButton
+                icon={mdiCogOutline}
+                label="Files settings"
+                pressed={filesSettings ? true : undefined}
+                onClick={(event) => {
+                  const box = event.currentTarget.getBoundingClientRect();
+                  // (Kept inside the window.)
+                  const left = Math.max(8, Math.min(box.left, window.innerWidth - 220));
+                  setFilesSettings(filesSettingsWereOpen.current ? null : { x: left, y: box.bottom + 4 });
+                  filesSettingsWereOpen.current = false;
+                }}
+              />
+            </span>
           </>
         }
       >
@@ -391,9 +415,9 @@ export function FileExplorer({
           ) : files?.length === 0 ? (
             <p className="px-2 text-sm text-neutral-500">This workspace is empty.</p>
           ) : (
-            files && (
+            ordered && (
               <FileTree
-                entries={files}
+                entries={ordered}
                 highlightedPath={highlightedPath}
                 renaming={renaming}
                 withMistakes={withMistakes}
@@ -497,6 +521,28 @@ export function FileExplorer({
         />
       </SidebarSection>
       </div>
+      {filesSettings && (
+        <Menu
+          label="Files settings"
+          at={filesSettings}
+          onClose={closeFilesSettings}
+          items={[
+            ...ORDERS.map((choice, i) => ({
+              label: choice.label,
+              header: i === 0 ? "Sort by" : undefined,
+              checked: choice.order === order,
+              run: () => onOrder(choice.order),
+            })),
+            {
+              label: "Collapse folders",
+              icon: mdiCollapseAllOutline,
+              divider: true,
+              disabled: openFolders.size === 0,
+              run: onCollapseAll,
+            },
+          ]}
+        />
+      )}
       {menu && (
         <FileMenu
           at={menu.at}

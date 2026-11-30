@@ -200,7 +200,8 @@ describe("Selecting with the mouse", () => {
     await openWorkspace();
     select("attention.pdf", "Aims.typ", "Ideas.typ");
 
-    await userEvent.click(within(screen.getByRole("toolbar", { name: "Files" })).getByRole("button", { name: "Collapse folders" }));
+    await userEvent.click(within(screen.getByRole("toolbar", { name: "Files" })).getByRole("button", { name: "Files settings" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Collapse folders" }));
 
     expect(several()).toEqual(["Aims.typ", "Ideas.typ"]);
   });

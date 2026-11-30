@@ -164,12 +164,13 @@ describe("Open folders", () => {
     expect(row("draft.typ")).toBeInTheDocument();
   });
 
-  it("Collapse all, on the Files header, closes them all", async () => {
+  it("Collapse folders, in the Files settings, closes them all", async () => {
     vi.mocked(api.getOpenFolders).mockResolvedValue(["Papers", "Papers/Old"]);
     await openWorkspace();
     await vi.waitFor(() => expect(isOpen("Papers")).toBe(true));
 
-    await userEvent.click(header().getByRole("button", { name: "Collapse folders" }));
+    await userEvent.click(header().getByRole("button", { name: "Files settings" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Collapse folders" }));
 
     expect(isOpen("Papers")).toBe(false);
     expect(api.saveOpenFolders).toHaveBeenLastCalledWith([]);
@@ -177,11 +178,13 @@ describe("Open folders", () => {
 });
 
 describe("New notes and folders", () => {
-  it("the Files header has New note, New folder and Collapse folders; the top row only Pin", async () => {
+  it("the Files header has New note, New folder and the Files settings; the top row only Pin", async () => {
     await openWorkspace();
 
     expect(header().getByRole("button", { name: "New note" })).toBeInTheDocument();
     expect(header().getByRole("button", { name: "New folder" })).toBeInTheDocument();
+    expect(header().getByRole("button", { name: "Files settings" })).toBeInTheDocument();
+    expect(header().queryByRole("button", { name: "Collapse folders" })).not.toBeInTheDocument();
     expect(within(screen.getByRole("toolbar", { name: "Sidebar" })).queryByRole("button", { name: "New note" })).not.toBeInTheDocument();
   });
 

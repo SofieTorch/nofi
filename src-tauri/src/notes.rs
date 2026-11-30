@@ -241,11 +241,28 @@ pub fn save_note(workspace: &Path, note: &str, contents: &str) -> Result<(), Not
     let file_name = path.file_name().ok_or(NoteError::NotFound)?.to_string_lossy();
     let temporary = folder.join(format!(".{file_name}.saving"));
     fs::write(&temporary, contents)?;
+    keep_created(&path, &temporary);
     if let Err(error) = fs::rename(&temporary, &path) {
         let _ = fs::remove_file(&temporary);
         return Err(error.into());
     }
     Ok(())
+}
+
+/// Gives the file taking a note's place the date the note was created (the explorer sorts by it).
+/// Linux can't change it; the note is saved all the same if it can't be.
+fn keep_created(note: &Path, replacement: &Path) {
+    #[cfg(target_os = "macos")]
+    use std::os::macos::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+    #[cfg(any(target_os = "macos", windows))]
+    if let Ok(created) = fs::metadata(note).and_then(|data| data.created()) {
+        let times = fs::FileTimes::new().set_created(created);
+        let _ = fs::File::options().write(true).open(replacement).and_then(|file| file.set_times(times));
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (note, replacement);
 }
 
 fn file_name(note: &str) -> String {
