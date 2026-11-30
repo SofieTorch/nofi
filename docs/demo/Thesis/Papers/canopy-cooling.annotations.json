@@ -1,0 +1,11 @@
+{
+  "pdf": "canopy-cooling.pdf",
+  "annotations": [
+    { "id": "h7k2m9qa", "type": "highlight", "page": 1, "colour": "yellow", "quote": "Surface and air temperatures can differ by more than ten degrees at midday.", "created": "2026-11-24T10:12:00.000Z" },
+    { "id": "h3n8x1vb", "type": "highlight", "page": 1, "colour": "purple", "quote": "the hottest streets are often the least shaded and the poorest", "created": "2026-11-24T10:15:00.000Z" },
+    { "id": "h5p4r6wc", "type": "highlight", "page": 1, "colour": "green", "quote": "the first ten points of canopy were worth roughly twice as much cooling as the step from 30% to 40%", "created": "2026-11-24T10:21:00.000Z" },
+    { "id": "h9t2d7yd", "type": "highlight", "page": 1, "colour": "blue", "quote": "Streets with dense canopy cooled more slowly after sunset, because crowns trap the heat released by the ground.", "created": "2026-11-24T10:24:00.000Z" },
+    { "id": "h1g6s3ze", "type": "highlight", "page": 2, "colour": "pink", "quote": "Our results suggest that trees cool streets most where there are fewest of them.", "created": "2026-11-24T10:30:00.000Z" },
+    { "id": "h8b5f2uf", "type": "highlight", "page": 2, "colour": "yellow", "quote": "A network like ours costs less than a single weather station", "created": "2026-11-24T10:33:00.000Z" }
+  ]
+}

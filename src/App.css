@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* (Not docs/, where the demo workspace is: while developing, a note saved there would reload the
+   window, as Tailwind reloads it when a file it reads for class names changes.) */
+@source not "../docs";
 
 /* Footnotes and comments in the writing view's margins (see MarginNote in livePreview.ts). The
    note column is a container, so the notes only sit in the margins when there's room for them. */
