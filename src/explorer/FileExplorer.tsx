@@ -6,10 +6,13 @@ import type { ExplorerLayout, FileEntry, SidebarSizes, ZoteroItem } from "../api
 import { IconButton } from "../ui/IconButton";
 import { sidebarLeft } from "../ui/icons";
 import { FileMenu } from "./FileMenu";
-import { DRAGGED_PATH, draggedPath, FileTree, type Renaming } from "./FileTree";
+import { DRAGGED_PATH, draggedPaths, FileTree, opens, type Renaming } from "./FileTree";
 import { isMac } from "../ui/platform";
+import { addressIn, linkName } from "./links";
 import { Library } from "./Library";
+import { NewLinkDialog } from "./NewLinkDialog";
 import { SearchPanel } from "./SearchPanel";
+import { just, outermost, rangeTo, rowsShown, type Selection, toggled } from "./selection";
 import type { Match } from "./searchWorkspace";
 
 export type Section = "files" | "library";
@@ -40,25 +43,31 @@ type Props = {
   withMistakes?: ReadonlySet<string>;
   /** The note whose name is being typed, if any. */
   renaming?: Renaming;
-  /** Opens a file; `newPane` with ⌘ (Ctrl elsewhere) held, beside the active pane. */
+  /** Opens a file; `newPane` with ⌥ held (or right-click › Open in new pane), beside the active pane. */
   onOpen: (path: string, newPane: boolean) => void;
   onTogglePinned: () => void;
   /** A new note or folder in a folder (else the selected one's). */
   onNewNote: (folder?: string) => void;
   onNewFolder: (folder?: string) => void;
+  /** A new link file in a folder; rejects with a readable reason if it can't be made. */
+  onNewLink: (folder: string, name: string, address: string) => Promise<void>;
+  /** A web address pasted: a new link file in the selected folder, its name ready to type. */
+  onPasteLink: (name: string, address: string) => void;
   /** The open folders, and opening or closing one (Collapse folders closes them all). */
   openFolders: ReadonlySet<string>;
   onToggleFolder: (path: string) => void;
   onCollapseAll: () => void;
-  /** The row clicked last (null: the empty space, the top of the workspace). */
-  selected: string | null;
-  onSelect: (path: string | null) => void;
-  /** Dropping a dragged file or folder on a folder ("" for the top): moved there, or copied. */
-  onMove: (path: string, folder: string, copy: boolean) => void;
+  /** The rows selected: the one clicked last, or several (⌘-click, ⇧-click). */
+  selection: Selection;
+  onSelection: (selection: Selection) => void;
+  /** A row to scroll to, once it's listed: what was just made or renamed (a new object each time). */
+  reveal?: { path: string };
+  /** Dropping dragged files or folders on a folder ("" for the top): moved there, or copied. */
+  onMove: (paths: string[], folder: string, copy: boolean) => void;
   /** Rename (double-click, or right-click › Rename): to type a file's new name. */
   onStartRenaming: (path: string) => void;
-  /** Delete (right-click, or the keyboard): asks first, unless it's an empty folder. */
-  onDelete: (path: string) => void;
+  /** Delete (right-click, or the keyboard): asks first, unless it's just an empty folder. */
+  onDelete: (paths: string[]) => void;
   /** Folds a section away, or opens it again. */
   onToggleSection: (section: Section) => void;
   /** Opens a Zotero paper's PDF. */
@@ -88,11 +97,14 @@ export function FileExplorer({
   onTogglePinned,
   onNewNote,
   onNewFolder,
+  onNewLink,
+  onPasteLink,
   openFolders,
   onToggleFolder,
   onCollapseAll,
-  selected,
-  onSelect,
+  selection,
+  onSelection,
+  reveal,
   onMove,
   onStartRenaming,
   onDelete,
@@ -100,6 +112,27 @@ export function FileExplorer({
   onOpenPaper,
   search,
 }: Props) {
+  const onSelect = (path: string | null) => onSelection(just(path));
+  const nav = useRef<HTMLElement>(null);
+  const rows = rowsShown(files ?? [], openFolders);
+  const rowOf = (path: string) => [...(nav.current?.querySelectorAll<HTMLElement>("button[data-path]") ?? [])].find((row) => row.dataset.path === path);
+  const revealed = useRef(reveal);
+  useEffect(() => {
+    if (!reveal || revealed.current === reveal) return;
+    const row = rowOf(reveal.path);
+    if (!row) return;
+    revealed.current = reveal;
+    row.scrollIntoView?.({ block: "nearest" });
+  }, [reveal, files, openFolders]);
+  // (What's gone, or hidden in a closed folder, isn't moved or deleted with the rest.)
+  const shown = selection.paths.filter((path) => rows.includes(path));
+  const several: ReadonlySet<string> = new Set(shown.length > 1 ? shown : []);
+  /** ⌘-click or ⇧-click: the focus goes to the row that leads, so the keyboard acts on the selection. */
+  function pick(path: string, how: "toggle" | "range") {
+    const next = how === "toggle" ? toggled({ ...selection, paths: shown }, path) : rangeTo(selection, path, rows);
+    onSelection(next);
+    rowOf(next.lead ?? path)?.focus();
+  }
   const collapsed = layout.collapsed ?? { files: false, library: false };
   /** Counts Refresh clicks: the library is read again for each. */
   const [readLibrary, setReadLibrary] = useState(0);
@@ -166,6 +199,8 @@ export function FileExplorer({
   useEffect(() => () => void api.showWindowButtons(true).catch(() => {}), []);
   const both = !collapsed.files && !collapsed.library;
   const [menu, setMenu] = useState<{ path: string; at: { x: number; y: number }; on: "file" | "folder" | "space" }>();
+  /** The folder a new link goes in, while its address is asked for. */
+  const [linkInto, setLinkInto] = useState<string>();
   /** The folder something dragged would go in ("" for the top), while dragging over it. */
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   /** Hovering a closed folder while dragging opens it after a moment. */
@@ -176,11 +211,12 @@ export function FileExplorer({
   };
   const copies = (event: React.DragEvent) => (isMac ? event.altKey : event.ctrlKey);
   /** Whether what's dragged can go in a folder: not a folder into itself. */
-  const canGo = (path: string | null, folder: string): path is string => !!path && folder !== path && !folder.startsWith(`${path}/`);
+  const canGo = (paths: string[] | null, folder: string): paths is string[] =>
+    !!paths?.length && paths.every((path) => folder !== path && !folder.startsWith(`${path}/`));
   function dragInto(event: React.DragEvent, folder: string) {
-    const path = draggedPath();
-    if (!canGo(path, folder)) {
-      if (path) event.stopPropagation();
+    const paths = draggedPaths();
+    if (!canGo(paths, folder)) {
+      if (paths) event.stopPropagation();
       return setDropTarget(null);
     }
     event.preventDefault();
@@ -193,22 +229,27 @@ export function FileExplorer({
     }
   }
   function dropInto(event: React.DragEvent, folder: string) {
-    const path = draggedPath() ?? event.dataTransfer?.getData(DRAGGED_PATH) ?? null;
+    const data = event.dataTransfer?.getData(DRAGGED_PATH);
+    const paths = draggedPaths() ?? (data ? (JSON.parse(data) as string[]) : null);
     setDropTarget(null);
     stopOpening();
-    if (!canGo(path, folder)) return;
+    if (!canGo(paths, folder)) return;
     event.preventDefault();
     event.stopPropagation();
     const copy = copies(event);
-    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
-    if (copy || parent !== folder) onMove(path, folder, copy);
+    // (The ones in that folder already stay.)
+    const going = copy ? paths : paths.filter((path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "") !== folder);
+    if (going.length) onMove(going, folder, copy);
   }
-  /** The keyboard in the files: ↑ ↓ between rows, → ← into and out of folders, F2 renames, ⌘⌫ (Delete) deletes. */
+  /**
+   * The keyboard in the files: ↑ ↓ between rows (with ⇧, extending the selection), → ← into and out
+   * of folders, ⌘A selects every row, Escape one again, F2 renames, ⌘⌫ (Delete) deletes.
+   */
   function treeKeys(event: React.KeyboardEvent<HTMLElement>) {
     const current = (event.target as HTMLElement).closest<HTMLElement>("button[data-path]");
     if (!current || (event.target as HTMLElement).tagName === "INPUT") return;
-    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>("button[data-path]")];
-    const at = rows.indexOf(current);
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>("button[data-path]")];
+    const at = buttons.indexOf(current);
     const path = current.dataset.path!;
     const folder = current.dataset.kind === "folder";
     const go = (row: HTMLElement | undefined) => {
@@ -216,16 +257,22 @@ export function FileExplorer({
       row.focus();
       onSelect(row.dataset.path!);
     };
+    /** ⇧↑ ⇧↓: from where the selection started (else from this row) to the next one. */
+    const extend = (row: HTMLElement | undefined) => {
+      if (!row) return;
+      row.focus();
+      onSelection(rangeTo(selection.lead === path ? selection : just(path), row.dataset.path!, rows));
+    };
     const handled = () => {
       event.preventDefault();
       event.stopPropagation();
     };
-    if (event.key === "ArrowDown") return handled(), go(rows[at + 1]);
-    if (event.key === "ArrowUp") return handled(), go(rows[at - 1]);
+    if (event.key === "ArrowDown") return handled(), (event.shiftKey ? extend : go)(buttons[at + 1]);
+    if (event.key === "ArrowUp") return handled(), (event.shiftKey ? extend : go)(buttons[at - 1]);
     if (event.key === "ArrowRight" && folder) {
       handled();
       if (!openFolders.has(path)) return onToggleFolder(path);
-      const next = rows[at + 1];
+      const next = buttons[at + 1];
       if (next?.dataset.path?.startsWith(`${path}/`)) go(next);
       return;
     }
@@ -233,10 +280,13 @@ export function FileExplorer({
       handled();
       if (folder && openFolders.has(path)) return onToggleFolder(path);
       const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : null;
-      return go(rows.find((row) => row.dataset.path === parent));
+      return go(buttons.find((row) => row.dataset.path === parent));
     }
+    if ((isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "a")
+      return handled(), onSelection({ paths: rows, lead: path, anchor: path });
+    if (event.key === "Escape" && several.size) return handled(), onSelect(path);
     if (event.key === "F2") return handled(), onStartRenaming(path);
-    if ((isMac && event.metaKey && event.key === "Backspace") || (!isMac && event.key === "Delete")) return handled(), onDelete(path);
+    if ((isMac && event.metaKey && event.key === "Backspace") || (!isMac && event.key === "Delete")) return handled(), onDelete(several.size ? shown : [path]);
   }
   const pinned = layout.mode === "pinned";
   const fromLeft = layout.side === "left";
@@ -316,8 +366,16 @@ export function FileExplorer({
         }
       >
         <nav
+          ref={nav}
           className="flex min-h-full flex-col px-1.5 pb-2"
           onKeyDown={treeKeys}
+          onPaste={(event) => {
+            if ((event.target as HTMLElement).tagName === "INPUT") return;
+            const address = addressIn(event.clipboardData.getData("text/plain"));
+            if (!address) return;
+            event.preventDefault();
+            onPasteLink(linkName(address), address);
+          }}
           onDragEnd={() => {
             setDropTarget(null);
             stopOpening();
@@ -344,8 +402,10 @@ export function FileExplorer({
                 onFileMenu={(path, at, folder) => setMenu({ path, at, on: folder ? "folder" : "file" })}
                 openFolders={openFolders}
                 onToggleFolder={onToggleFolder}
-                selected={selected}
+                selected={shown.length === 1 ? shown[0] : selection.lead}
                 onSelect={onSelect}
+                several={several}
+                onPick={pick}
                 dropTarget={dropTarget}
                 onDragInto={dragInto}
                 onDropInto={dropInto}
@@ -355,6 +415,8 @@ export function FileExplorer({
           {/* Below the files: clicking it selects the top of the workspace; dropping there moves to the top. */}
           <div
             data-testid="files-empty-space"
+            // (Focused when clicked: pasting goes to the top.)
+            tabIndex={-1}
             data-drop-target={dropTarget === "" ? "" : undefined}
             onClick={() => onSelect(null)}
             onContextMenu={(event) => {
@@ -365,7 +427,7 @@ export function FileExplorer({
             onDragEnter={(event) => dragInto(event, "")}
             onDragOver={(event) => dragInto(event, "")}
             onDrop={(event) => dropInto(event, "")}
-            className={`min-h-8 flex-1 rounded-md ${dropTarget === "" ? "bg-sky-50 ring-1 ring-sky-300 ring-inset" : ""}`}
+            className={`min-h-8 flex-1 rounded-md outline-none ${dropTarget === "" ? "bg-sky-50 ring-1 ring-sky-300 ring-inset" : ""}`}
           />
         </nav>
       </SidebarSection>
@@ -439,11 +501,23 @@ export function FileExplorer({
         <FileMenu
           at={menu.at}
           on={menu.on}
+          items={several.has(menu.path) ? outermost(shown).length : undefined}
+          onOpenInNewPane={opens(menu.path) ? () => onOpen(menu.path, true) : undefined}
           onNewNote={() => onNewNote(menu.path)}
           onNewFolder={() => onNewFolder(menu.path)}
+          onNewLink={() => setLinkInto(menu.path)}
           onRename={() => onStartRenaming(menu.path)}
-          onDelete={() => onDelete(menu.path)}
+          onDelete={() => onDelete(several.has(menu.path) ? shown : [menu.path])}
           onClose={() => setMenu(undefined)}
+        />
+      )}
+      {linkInto !== undefined && (
+        <NewLinkDialog
+          onCreate={async (name, address) => {
+            await onNewLink(linkInto, name, address);
+            setLinkInto(undefined);
+          }}
+          onCancel={() => setLinkInto(undefined)}
         />
       )}
     </aside>

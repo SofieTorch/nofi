@@ -6,6 +6,7 @@ pub mod external;
 pub mod files;
 pub mod folders;
 pub mod layout;
+pub mod link_files;
 pub mod links;
 pub mod maths;
 mod menu;
@@ -505,6 +506,20 @@ fn open_file(app: AppHandle, current: State<CurrentWorkspace>, path: String) -> 
     app.opener().open_path(file.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Opens the address in a link file (.url, .webloc) in the browser.
+#[tauri::command]
+fn open_link(app: AppHandle, current: State<CurrentWorkspace>, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let address = link_files::read_link(&current.path()?, &path)?;
+    app.opener().open_url(address, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Makes a link file in a folder ("" for the top); returns its path.
+#[tauri::command]
+fn create_link(current: State<CurrentWorkspace>, folder: String, name: String, address: String) -> Result<String, String> {
+    link_files::create_link(&current.path()?, &folder, &name, &address)
+}
+
 /// How the editor behaves (app-wide settings).
 /// Shows or hides the window's buttons (close, minimise, zoom) on a Mac: hidden while the sidebar
 /// is auto-hidden on the left, out of view, they come with it, like in Zen. With `fade`, they fade
@@ -970,6 +985,8 @@ pub fn run() {
             open_url,
             close_window,
             open_file,
+            open_link,
+            create_link,
             read_workspace_file,
             zotero_library,
             read_zotero_pdf,

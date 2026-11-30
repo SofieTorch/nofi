@@ -549,6 +549,16 @@ export function openFile(path: string): Promise<void> {
   return invoke("open_file", { path });
 }
 
+/** Opens the address in a link file (.url, .webloc) in the browser. */
+export function openLink(path: string): Promise<void> {
+  return invoke("open_link", { path });
+}
+
+/** Makes a link file (.url) in a folder ("" for the top); resolves to its path, or rejects with a readable reason. */
+export function createLink(folder: string, name: string, address: string): Promise<string> {
+  return invoke("create_link", { folder, name, address });
+}
+
 /** A link from one note to another (which may not exist yet). */
 export type NoteLink = { from: string; to: string };
 

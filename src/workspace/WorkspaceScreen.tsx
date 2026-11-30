@@ -31,8 +31,10 @@ import { ConfirmDelete } from "./ConfirmDelete";
 import { SettingsDialog } from "./SettingsDialog";
 import { showCodeFont } from "../ui/codeFont";
 import { FileExplorer, type Section } from "../explorer/FileExplorer";
+import { isLinkFile, opensInBrowser } from "../explorer/links";
 import { findPaper, zoteroPath } from "../explorer/Library";
 import { type Moved, pdfsIn, relink, relinkPdfs } from "../explorer/relink";
+import { followed, just, outermost, type Selection, without } from "../explorer/selection";
 import { isMac } from "../ui/platform";
 import type { FindAt } from "./PdfView";
 import type { Match } from "../explorer/searchWorkspace";
@@ -138,6 +140,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     setPanes((current) => removePath(current, path));
   // A new note's name is ready to type over until it's saved or kept.
   const [renamingPath, setRenamingPath] = useState<string>();
+  /** What the explorer scrolls to: a file or folder just made or renamed. */
+  const [revealInExplorer, setRevealInExplorer] = useState<{ path: string }>();
   const [problem, setProblem] = useState<string>();
   const [editorSettings, setEditorSettings] = useState<EditorSettings>({
     blockHandles: true,
@@ -163,13 +167,22 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     setSearch((current) => ({ open: true, focus: current.focus + 1 }));
     setSearchShown(true);
   };
-  /** A file or folder the user asked to delete, waiting for them to confirm (a folder: with how many files are in it). */
-  const [deleting, setDeleting] = useState<{ path: string; files?: number }>();
-  /** The explorer's open folders (kept for the workspace), and the row clicked last. */
+  /**
+   * Files and folders the user asked to delete, waiting for them to confirm (with how many files
+   * are in the folders, and the one folder they're in, if it's one).
+   */
+  const [deleting, setDeleting] = useState<{
+    paths: string[];
+    files?: number;
+    folder?: string;
+  }>();
+  /** The explorer's open folders (kept for the workspace), and the rows selected. */
   const [openFolders, setOpenFolders] = useState<ReadonlySet<string>>(
     new Set(),
   );
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(just(null));
+  const selected = selection.lead;
+  const setSelected = (path: string | null) => setSelection(just(path));
   function changeOpenFolders(change: (open: Set<string>) => void) {
     setOpenFolders((current) => {
       const next = new Set(current);
@@ -452,7 +465,10 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     // Save what was typed first, or it would be saved under the old name afterwards.
     await autosave.flush();
     const newPath = await api.renameNote(path, newName);
-    if (newPath !== path) await followMoves([{ from: path, to: newPath }]);
+    if (newPath !== path) {
+      await followMoves([{ from: path, to: newPath }]);
+      setRevealInExplorer({ path: newPath });
+    }
     return newPath;
   }
 
@@ -468,6 +484,57 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     } catch (error) {
       setProblem(`Couldn't create the folder: ${error}`);
     }
+  }
+
+  /** A new link file in a folder; `naming`, its name is ready to type. */
+  async function newLink(
+    folder: string,
+    name: string,
+    address: string,
+    naming = false,
+  ) {
+    let path = await api.createLink(folder, name, address);
+    setProblem(undefined);
+    if (folder) showFolder(folder);
+    await loadFiles();
+    setSelected(path);
+    if (naming) setRenamingPath(path);
+    else setRevealInExplorer({ path });
+    fileHistory.record({
+      description: `creating "${fileName(path)}"`,
+      undo: async () => {
+        await api.deleteFile(path);
+        setRenamingPath(undefined);
+        await loadFiles();
+      },
+      redo: async () => {
+        path = await api.createLink(folder, name, address);
+        await loadFiles();
+        setRevealInExplorer({ path });
+      },
+    });
+  }
+
+  /** A web address pasted in the explorer: a link file in the folder selected. */
+  async function pasteLink(name: string, address: string) {
+    try {
+      await newLink(selectedRef.current(), name, address, true);
+    } catch (reason) {
+      setProblem(`Couldn't create the link: ${reason}`);
+    }
+  }
+
+  /** Opens a file the app doesn't show: a link file's address in the browser, others in their own app. */
+  const openOutside = (path: string) =>
+    isLinkFile(path) ? api.openLink(path) : api.openFile(path);
+
+  /** A file clicked in the explorer. */
+  function openFromExplorer(path: string, newPane: boolean) {
+    if (!opensInBrowser(path)) return openNote(path, { newPane });
+    openOutside(path).then(
+      () => setProblem(undefined),
+      (reason) => setProblem(`Couldn't open “${fileName(path)}”: ${reason}`),
+    );
   }
 
   /**
@@ -510,7 +577,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       open.clear();
       for (const folder of now) open.add(folder);
     });
-    setSelected((current) => (current === null ? null : after(current)));
+    setSelection((current) => followed(current, after));
   }
 
   /** Every PDF that may have links: the workspace's, and Zotero papers with annotations here. */
@@ -525,75 +592,151 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     await autosave.flush();
     const newPath = await api.renameFolder(path, newName);
     setRenamingPath(undefined);
-    if (newPath !== path) await followMoves([{ from: path, to: newPath }]);
+    if (newPath === path) return;
+    await followMoves([{ from: path, to: newPath }]);
+    setRevealInExplorer({ path: newPath });
   }
 
-  /** Moves (or copies) a file or folder into a folder ("" for the top). */
-  async function moveInto(path: string, folder: string, copy: boolean) {
-    try {
-      await autosave.flush();
-      const newPath = copy
-        ? await api.copyInto(path, folder)
-        : await api.moveInto(path, folder);
-      setProblem(undefined);
-      if (folder) showFolder(folder);
-      if (copy) {
-        const listed = await loadFiles();
-        await relink(notesIn(listed), [], [{ from: path, to: newPath }], filesIn(listed));
-        await relinkPdfs(
-          await pdfsWithLinks(listed),
-          [],
-          [{ from: path, to: newPath }],
-        );
-      } else if (newPath !== path) {
-        await followMoves([{ from: path, to: newPath }]);
+  /**
+   * Moves files and folders, each into a folder; open notes, the selection and links follow. One
+   * that can't go stays where it is: why is said in `problems`.
+   */
+  async function moveAll(items: { path: string; folder: string }[]) {
+    await autosave.flush();
+    const moves: Moved[] = [];
+    const problems: string[] = [];
+    for (const { path, folder } of items) {
+      try {
+        const to = await api.moveInto(path, folder);
+        if (to !== path) moves.push({ from: path, to });
+      } catch (reason) {
+        problems.push(`Couldn't move “${fileName(path)}”: ${reason}`);
       }
-    } catch (reason) {
-      setProblem(
-        `Couldn't ${copy ? "copy" : "move"} “${fileName(path)}”: ${reason}`,
+    }
+    if (moves.length) await followMoves(moves);
+    return { moves, problems };
+  }
+
+  /** Moves (or copies) files and folders into a folder ("" for the top): one Undo takes a move back. */
+  async function moveInto(paths: string[], folder: string, copy: boolean) {
+    if (copy) return copyInto(paths, folder);
+    try {
+      const { moves, problems } = await moveAll(
+        paths.map((path) => ({ path, folder })),
       );
+      setProblem(problems.length ? problems.join(" ") : undefined);
+      if (!moves.length) return;
+      if (folder) showFolder(folder);
+      /** Moves them (back, or again): it fails, saying why, if any of them can't. */
+      const step = async (items: { path: string; folder: string }[]) => {
+        const { problems } = await moveAll(items);
+        if (problems.length) throw problems.join(" ");
+      };
+      const what =
+        moves.length === 1
+          ? `"${fileName(moves[0].from)}"`
+          : `${moves.length} items`;
+      fileHistory.record({
+        description: `moving ${what} to ${folder ? `"${fileName(folder)}"` : "the top"}`,
+        undo: () =>
+          step(moves.map(({ from, to }) => ({ path: to, folder: parentOf(from) }))),
+        redo: () => step(moves.map(({ from }) => ({ path: from, folder }))),
+      });
+    } catch (reason) {
+      setProblem(`Couldn't move “${fileName(paths[0])}”: ${reason}`);
     }
   }
 
-  /** Delete (right-click, or the keyboard): a file or a folder with files in it asks first; an empty folder just goes. */
-  async function askToDelete(path: string) {
-    if (!isFolder(path)) return setDeleting({ path });
+  async function copyInto(paths: string[], folder: string) {
+    const copies: Moved[] = [];
+    const problems: string[] = [];
     try {
-      const count = await api.filesInFolder(path);
-      if (count === 0) await deleteFolder(path);
-      else setDeleting({ path, files: count });
+      await autosave.flush();
+      for (const path of paths) {
+        try {
+          copies.push({ from: path, to: await api.copyInto(path, folder) });
+        } catch (reason) {
+          problems.push(`Couldn't copy “${fileName(path)}”: ${reason}`);
+        }
+      }
+      setProblem(problems.length ? problems.join(" ") : undefined);
+      if (!copies.length) return;
+      if (folder) showFolder(folder);
+      const listed = await loadFiles();
+      await relink(notesIn(listed), [], copies, filesIn(listed));
+      await relinkPdfs(await pdfsWithLinks(listed), [], copies);
+    } catch (reason) {
+      setProblem(`Couldn't copy “${fileName(paths[0])}”: ${reason}`);
+    }
+  }
+
+  /**
+   * Delete (right-click, or the keyboard): asks first, once for all of them; only a single empty
+   * folder just goes. What's in a selected folder goes with it.
+   */
+  async function askToDelete(selectedPaths: string[]) {
+    const paths = outermost(selectedPaths);
+    const [path] = paths;
+    try {
+      const counts = new Map<string, number>();
+      for (const folder of paths.filter(isFolder)) {
+        const count = await api.filesInFolder(folder);
+        if (count) counts.set(folder, count);
+      }
+      if (paths.length === 1 && isFolder(path) && !counts.size)
+        return await deleteAll(paths);
+      const [only] = counts.keys();
+      setDeleting({
+        paths,
+        files: counts.size
+          ? [...counts.values()].reduce((sum, count) => sum + count, 0)
+          : undefined,
+        folder: counts.size === 1 ? fileName(only) : undefined,
+      });
     } catch (reason) {
       setProblem(`Couldn't delete “${fileName(path)}”: ${reason}`);
     }
   }
 
-  /** Deletes a folder and what's in it (to the system's Trash); notes open from it close. */
-  async function deleteFolder(path: string) {
+  /** Deletes files, and folders with what's in them (to the system's Trash); notes open from them close. */
+  async function deleteAll(paths: string[]) {
     setDeleting(undefined);
+    const problems: string[] = [];
+    const gone: string[] = [];
+    // (As they are before: the files are listed again as they go.)
+    const folders = paths.filter(isFolder);
+    const notes = notesIn(filesRef.current);
     try {
+      // What was typed is saved first, so the Trash has the notes as they were.
       await autosave.flush();
-      await api.deleteFolder(path);
-      const inside = (p: string) => p === path || p.startsWith(`${path}/`);
-      for (const note of notesIn(filesRef.current).filter(inside))
-        forgetNoteHistory(note);
-      setPanes((current) => {
-        let next = current;
-        for (const group of groups(current))
-          for (const tab of group.tabs)
-            if ("path" in tab && inside(tab.path))
-              next = removePath(next, tab.path);
-        return next;
-      });
+      for (const path of paths) {
+        try {
+          await (folders.includes(path) ? api.deleteFolder(path) : api.deleteFile(path));
+          gone.push(path);
+        } catch (reason) {
+          problems.push(`Couldn't delete “${fileName(path)}”: ${reason}`);
+        }
+      }
+    } catch (reason) {
+      problems.push(`Couldn't delete “${fileName(paths[0])}”: ${reason}`);
+    }
+    const inside = (p: string) =>
+      gone.some((path) => p === path || p.startsWith(`${path}/`));
+    for (const path of [...gone, ...notes.filter(inside)])
+      forgetNoteHistory(path);
+    setPanes((current) => {
+      let next = current;
+      for (const group of groups(current))
+        for (const tab of group.tabs)
+          if ("path" in tab && inside(tab.path)) next = removePath(next, tab.path);
+      return next;
+    });
+    if (gone.some((path) => folders.includes(path)))
       changeOpenFolders((open) => {
         for (const folder of [...open]) if (inside(folder)) open.delete(folder);
       });
-      setSelected((current) =>
-        current !== null && inside(current) ? null : current,
-      );
-      setProblem(undefined);
-    } catch (reason) {
-      setProblem(`Couldn't delete “${fileName(path)}”: ${reason}`);
-    }
+    setSelection((current) => without(current, inside));
+    setProblem(problems.length ? problems.join(" ") : undefined);
     await loadFiles();
   }
 
@@ -646,7 +789,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
         /\.(pdf|canvas|ipynb)$/i.test(path) ||
         isImageFile(path) ||
         path.startsWith("zotero:");
-      if (!inApp) return await api.openFile(path);
+      if (!inApp) return await openOutside(path);
       if (path.startsWith("zotero:")) {
         // (A Zotero paper: its PDF opens from Zotero, which says if it can't.)
       } else if (noteFormat(path)) {
@@ -744,22 +887,6 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
         ? closeTab(current, group.id, group.active)
         : current;
     });
-  }
-
-  /** Deletes a file (after the user confirmed): it goes to the system's Trash. */
-  async function deleteFile(path: string) {
-    setDeleting(undefined);
-    try {
-      // What was typed is saved first, so the Trash has the note as it was.
-      await autosave.flush();
-      await api.deleteFile(path);
-      forgetNoteHistory(path);
-      closeNote(path);
-      setProblem(undefined);
-    } catch (reason) {
-      setProblem(`Couldn't delete “${fileName(path)}”: ${reason}`);
-    }
-    await loadFiles();
   }
 
   /** Edit › Show Suggestions: opens suggestions wherever the cursor is (a note, or a property). */
@@ -1025,7 +1152,7 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     error: filesError,
     highlightedPath: activeFile(panes),
     withMistakes,
-    onOpen: (path: string, newPane: boolean) => openNote(path, { newPane }),
+    onOpen: openFromExplorer,
     renaming: renamingPath
       ? {
           path: renamingPath,
@@ -1039,6 +1166,8 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
     onTogglePinned: togglePinned,
     onNewNote: (folder?: string) => newNote(undefined, folder),
     onNewFolder: newFolder,
+    onNewLink: newLink,
+    onPasteLink: pasteLink,
     onStartRenaming: setRenamingPath,
     onDelete: askToDelete,
     openFolders,
@@ -1047,8 +1176,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
         if (!open.delete(path)) open.add(path);
       }),
     onCollapseAll: () => changeOpenFolders((open) => open.clear()),
-    selected,
-    onSelect: setSelected,
+    selection,
+    onSelection: setSelection,
+    reveal: revealInExplorer,
     onMove: moveInto,
     workspaceName: workspace.name,
     onToggleSection: toggleSection,
@@ -1247,6 +1377,9 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
                   onMissingPart={(path, part) =>
                     setProblem(`Couldn't find “${part}” in ${fileName(path)}.`)
                   }
+                  onWentTo={(done) =>
+                    setGoTo((current) => (current === done ? undefined : current))
+                  }
                   onMistakes={noteMistakes}
                 />
               )
@@ -1292,13 +1425,14 @@ export function WorkspaceScreen({ workspace }: { workspace: Workspace }) {
       )}
       {deleting && (
         <ConfirmDelete
-          name={fileName(deleting.path)}
-          files={deleting.files}
-          onDelete={() =>
-            deleting.files === undefined
-              ? deleteFile(deleting.path)
-              : deleteFolder(deleting.path)
+          name={
+            deleting.paths.length === 1
+              ? fileName(deleting.paths[0])
+              : deleting.paths.length
           }
+          files={deleting.files}
+          folder={deleting.paths.length === 1 ? undefined : deleting.folder}
+          onDelete={() => deleteAll(deleting.paths)}
           onCancel={() => setDeleting(undefined)}
         />
       )}

@@ -794,6 +794,22 @@ describe("Adding a note", () => {
     expect(await within(await screen.findByRole("img", { name: "Page 3" })).findByRole("button", { name: "Note on page 3" })).toBeInTheDocument();
   });
 
+  it("another at a spot, with the note open beside: the cursor goes before the new footnote", async () => {
+    const page = await openPdf();
+    await userEvent.click(screen.getByRole("button", { name: "Add a note on the page" }));
+    fireEvent.pointerDown(page, { clientX: 120, clientY: 300, button: 0 });
+    await sourceNoteWithCursor();
+    await userEvent.keyboard("A first thought.");
+
+    await userEvent.click(screen.getByRole("button", { name: "Add a note on the page" }));
+    fireEvent.pointerDown(await screen.findByRole("img", { name: "Page 3" }), { clientX: 200, clientY: 500, button: 0 });
+    await screen.findByRole("dialog", { name: "Add the note to" });
+    await userEvent.keyboard("{Enter}");
+
+    await vi.waitFor(async () => expect(await sourceNoteWithCursor()).toMatch(/\n\n\|#footnote\[#link\("attention\.pdf#page=3&point=200,500"\)\[attention, p\. 3\]\]\n$/));
+    expect(screen.queryByText(/Couldn't find/)).not.toBeInTheDocument();
+  });
+
   it("the reader keeps its place when the note opens beside it", async () => {
     await select(await openPdf(), "The dominant sequence");
     const scroller = screen.getByRole("img", { name: "Page 3" }).parentElement!.parentElement!;
@@ -903,6 +919,24 @@ describe("A note's mark", () => {
     await userEvent.unhover(await mark(page));
 
     await vi.waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+  });
+
+  it("a note just added, whose mark is then moved, isn't gone to again where it was when it's drawn again (the PDF closed)", async () => {
+    const page = await openPdf();
+    await userEvent.click(screen.getByRole("button", { name: "Add a note on the page" }));
+    fireEvent.pointerDown(page, { clientX: 120, clientY: 300, button: 0 });
+    await sourceNoteWithCursor();
+
+    dragBy(await mark(await screen.findByRole("img", { name: "Page 3" })), 40, -20);
+    await vi.waitFor(() => expect(notes["Papers/attention notes.typ"]).not.toContain("point=120,300"));
+    await userEvent.click(await screen.findByRole("textbox", { name: "attention notes.typ" }));
+    await userEvent.keyboard("A thought.");
+    // (Closing the PDF leaves the note alone in the window, drawn again.)
+    await userEvent.click(screen.getByRole("button", { name: "Close attention.pdf" }));
+
+    await screen.findByRole("textbox", { name: "attention notes.typ" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.queryByText(/Couldn't find/)).not.toBeInTheDocument();
   });
 
   it("dragging it moves it on the page, and its new place is saved", async () => {

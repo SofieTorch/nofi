@@ -5975,6 +5975,7 @@ dependencies = [
  "notify-debouncer-mini",
  "objc2",
  "objc2-app-kit",
+ "plist",
  "png",
  "rusqlite",
  "serde",

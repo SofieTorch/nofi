@@ -58,12 +58,17 @@ type Props = {
   onEdited?: (path: string) => void;
   /** Called when the part to go to isn't in the note. */
   onMissingPart?: (path: string, part: string) => void;
+  /**
+   * Called once `goTo` is gone to, so it's done with: a note drawn again later (its pane moved, or
+   * another closed) doesn't go there again, as the part may have changed since (a moved mark).
+   */
+  onWentTo?: (goTo: NonNullable<Props["goTo"]>) => void;
   /** Exports the note as a PDF (from the page view). */
   onExportPdf?: () => void;
 };
 
 /** Loads one note and shows it in the editor. Saves what's waiting when it closes. */
-export function NotePane({ path, autosave, showPages, showCode = false, onHidePages, onMistakes, reveal, goTo, onEdited, onMissingPart, onExportPdf }: Props) {
+export function NotePane({ path, autosave, showPages, showCode = false, onHidePages, onMistakes, reveal, goTo, onEdited, onMissingPart, onWentTo, onExportPdf }: Props) {
   const [problems, setProblems] = useState<api.Problem[]>([]);
   const [state, setState] = useState<State>({ status: "loading" });
   // The text as typed so far, for the pages (the editor itself keeps its own copy).
@@ -157,6 +162,8 @@ export function NotePane({ path, autosave, showPages, showCode = false, onHidePa
   // A link to a part of the note: it's shown, highlighted for a moment.
   const onMissingRef = useRef(onMissingPart);
   onMissingRef.current = onMissingPart;
+  const onWentToRef = useRef(onWentTo);
+  onWentToRef.current = onWentTo;
   useEffect(() => {
     if (!goTo || state.status !== "ready") return;
     const frame = requestAnimationFrame(() => {
@@ -165,6 +172,7 @@ export function NotePane({ path, autosave, showPages, showCode = false, onHidePa
       // A match found by the workspace's search: found here too.
       if (goTo.find) openFind(editor, { query: goTo.find.query, nth: goTo.find.nth });
       if (goTo.part && !goToPart(editor, format, goTo.part)) onMissingRef.current?.(path, goTo.part);
+      onWentToRef.current?.(goTo);
     });
     return () => cancelAnimationFrame(frame);
   }, [goTo, state.status, format, path]);

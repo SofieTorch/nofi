@@ -1,8 +1,9 @@
 // Preview tabs, like VS Code's: a file opened by a click (in the explorer, a link, the palette, the
 // graph) opens in a preview tab, its name in italics. Opening another file replaces the preview
 // instead of adding a tab, so tabs don't pile up. Typing in the note, or double-clicking its tab,
-// keeps it: it becomes an ordinary tab. A new note is kept from the start. ⌘-click (Ctrl here) on
-// a file in the explorer opens it in a new pane, beside the active one.
+// keeps it: it becomes an ordinary tab. A new note is kept from the start. ⌥-click on a file
+// in the explorer opens it in a new pane, beside the active one (⌘-click selects several, see
+// explorer-selection.test.tsx).
 
 import { EditorView } from "@codemirror/view";
 import { act, render, screen, within } from "@testing-library/react";
@@ -116,19 +117,19 @@ describe("Preview tabs", () => {
     await start();
     await open("Paper.typ");
 
-    await open("Ideas.md", "Control");
+    await open("Ideas.md", "Alt");
     await open("Plan.typ");
 
     expect(shape()).toEqual([["[Paper (preview)]"], ["[Plan (preview)]"]]);
   });
 });
 
-describe("⌘-click in the explorer", () => {
+describe("⌥-click in the explorer", () => {
   it("opens the file in a new pane, beside the active one", async () => {
     await start();
     await open("Paper.typ");
 
-    await open("Ideas.md", "Control");
+    await open("Ideas.md", "Alt");
 
     expect(shape()).toEqual([["[Paper (preview)]"], ["[Ideas (preview)]"]]);
   });
@@ -136,7 +137,7 @@ describe("⌘-click in the explorer", () => {
   it("with nothing open, it just opens it", async () => {
     await start();
 
-    await open("Ideas.md", "Control");
+    await open("Ideas.md", "Alt");
 
     expect(shape()).toEqual([["[Ideas (preview)]"]]);
   });

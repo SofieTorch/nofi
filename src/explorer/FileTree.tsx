@@ -10,13 +10,18 @@ import {
   mdiFileTableOutline,
   mdiFolderOpenOutline,
   mdiFolderOutline,
+  mdiLinkVariant,
+  mdiWeb,
 } from "@mdi/js";
 import { Icon } from "@mdi/react";
 import { useEffect, useRef, useState } from "react";
 import type { FileEntry } from "../api";
+import { opensInBrowser } from "./links";
+import { outermost } from "./selection";
 import { noteFormat } from "../editor/formatting";
 import { startDraggingNote, stopDragging } from "../workspace/Panes";
 import { isImageFile } from "../workspace/layout";
+import { isMac } from "../ui/platform";
 
 /** A note (or folder) whose name is being typed, e.g. right after it was created. */
 export type Renaming = {
@@ -26,7 +31,7 @@ export type Renaming = {
   onCancel: () => void;
 };
 
-/** What's dragged from the explorer, in the drag's data. */
+/** What's dragged from the explorer, in the drag's data: the paths, as JSON. */
 export const DRAGGED_PATH = "application/x-marginalia-path";
 
 type Props = {
@@ -39,8 +44,12 @@ type Props = {
   openFolders: ReadonlySet<string>;
   onToggleFolder: (path: string) => void;
   onSelect?: (path: string) => void;
+  /** The rows selected, when there are several (else none): dragged, or right-clicked, together. */
+  several?: ReadonlySet<string>;
+  /** ⌘-click (Ctrl elsewhere) adds a row to the selection, or takes it out; ⇧-click selects up to it. */
+  onPick?: (path: string, how: "toggle" | "range") => void;
   renaming?: Renaming;
-  /** Opens a file; `newPane` with ⌘ (Ctrl elsewhere) held, beside the active pane. */
+  /** Opens a file (in the browser, if it's a link or HTML file); `newPane` with ⌥ held, beside the active pane. */
   onOpen?: (path: string, newPane: boolean) => void;
   /** Notes known to have mistakes: they get a red dot. */
   withMistakes?: ReadonlySet<string>;
@@ -58,22 +67,34 @@ type Props = {
 
 const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
-/** The file or folder being dragged from the explorer, if one is. */
-let dragged: string | null = null;
-export const draggedPath = () => dragged;
+/** The files and folders being dragged from the explorer, if any are. */
+let dragged: string[] | null = null;
+export const draggedPaths = () => dragged;
 
-/** Starts dragging a row: a file to a pane (it opens there), or either to a folder (it moves there). */
-function startDragging(event: React.DragEvent, path: string, folder = false) {
-  dragged = path;
+/**
+ * Starts dragging a row: a file to a pane (it opens there), or either to a folder (it moves there).
+ * One of several selected takes them all; another row is selected instead of them.
+ */
+function startDragging(event: React.DragEvent, path: string, { several, onSelect }: Props, folder = false) {
+  if (several?.size && !several.has(path)) onSelect?.(path);
+  dragged = several?.has(path) ? outermost([...several]) : [path];
   if (!folder) startDraggingNote(path);
   event.dataTransfer?.setData("text/plain", path);
-  event.dataTransfer?.setData(DRAGGED_PATH, path);
+  event.dataTransfer?.setData(DRAGGED_PATH, JSON.stringify(dragged));
   if (event.dataTransfer) event.dataTransfer.effectAllowed = "copyMove";
 }
 
 function endDragging() {
   dragged = null;
   stopDragging();
+}
+
+/** How a click with a key held selects: ⌘ (Ctrl elsewhere) one more row, or one less; ⇧ the rows up to it. */
+const picks = (event: React.MouseEvent) => (event.shiftKey ? "range" : (isMac ? event.metaKey : event.ctrlKey) ? "toggle" : null);
+
+/** Right-clicking a row selects it, unless it's one of several selected: the menu is about them all. */
+function selectForMenu({ several, onSelect }: Props, path: string) {
+  if (!several?.has(path)) onSelect?.(path);
 }
 
 /** A row's drop handlers: dropped on it, something goes in the folder it is (or is in). */
@@ -86,7 +107,7 @@ function dropOn(props: Props, folder: string) {
 }
 
 export function FileTree(props: Props) {
-  const { entries, highlightedPath, selected, renaming, onOpen, onSelect, withMistakes, onStartRenaming, onFileMenu, depth = 0 } = props;
+  const { entries, highlightedPath, selected, several, renaming, onOpen, onSelect, onPick, withMistakes, onStartRenaming, onFileMenu, depth = 0 } = props;
   return (
     <ul className="flex flex-col">
       {entries.map((entry) =>
@@ -95,18 +116,18 @@ export function FileTree(props: Props) {
         ) : (
           <li
             key={entry.path}
-            onDoubleClick={() => renaming?.path !== entry.path && onStartRenaming?.(entry.path)}
+            onDoubleClick={(event) => !picks(event) && renaming?.path !== entry.path && onStartRenaming?.(entry.path)}
             onContextMenu={(event) => {
               if (!onFileMenu) return;
               event.preventDefault();
               event.stopPropagation();
-              onSelect?.(entry.path);
+              selectForMenu(props, entry.path);
               onFileMenu(entry.path, { x: event.clientX, y: event.clientY }, false);
             }}
             {...dropOn(props, parentOf(entry.path))}
             aria-current={entry.path === highlightedPath ? "true" : undefined}
-            className={`relative rounded-md ${entry.path === highlightedPath ? "bg-neutral-100" : ""} ${
-              entry.path === selected && entry.path !== highlightedPath ? "bg-neutral-50 ring-1 ring-neutral-200 ring-inset" : ""
+            className={`relative rounded-md ${several?.has(entry.path) ? "bg-sky-50" : entry.path === highlightedPath ? "bg-neutral-100" : ""} ${
+              entry.path === selected && entry.path !== highlightedPath && !several?.size ? "bg-neutral-50 ring-1 ring-neutral-200 ring-inset" : ""
             }`}
           >
             {renaming?.path === entry.path ? (
@@ -120,15 +141,20 @@ export function FileTree(props: Props) {
                 data-kind="file"
                 // (A long name is cut short: hovering shows it whole.)
                 title={entry.name}
+                aria-pressed={several?.has(entry.path) || undefined}
+                onMouseDown={keepTextUnselected}
                 onClick={(event) => {
+                  const how = picks(event);
+                  if (how) return onPick?.(entry.path, how);
                   onSelect?.(entry.path);
-                  if (opens(entry.path)) onOpen?.(entry.path, event.metaKey || event.ctrlKey);
+                  // (A double click, to rename it, opens it in the browser just once.)
+                  if (opens(entry.path) || (opensInBrowser(entry.path) && event.detail < 2)) onOpen?.(entry.path, event.altKey);
                 }}
                 draggable
-                onDragStart={(event) => startDragging(event, entry.path)}
+                onDragStart={(event) => startDragging(event, entry.path, props)}
                 onDragEnd={endDragging}
                 aria-description={withMistakes?.has(entry.path) ? "Has mistakes" : undefined}
-                className={`${row} w-full text-left outline-none hover:bg-neutral-100 focus-visible:ring-1 focus-visible:ring-sky-400 ${opens(entry.path) && onOpen ? "" : "cursor-default"}`}
+                className={`${row} w-full text-left outline-none hover:bg-neutral-100 focus-visible:ring-1 focus-visible:ring-sky-400 ${(opens(entry.path) || opensInBrowser(entry.path)) && onOpen ? "" : "cursor-default"}`}
                 style={{ paddingLeft: indent(depth) }}
               >
                 <FileLabel name={entry.name} />
@@ -145,6 +171,11 @@ export function FileTree(props: Props) {
   );
 }
 
+/** ⇧-click would select the page's text up to there. */
+function keepTextUnselected(event: React.MouseEvent) {
+  if (event.shiftKey) event.preventDefault();
+}
+
 /** Files the app opens itself: notes, PDFs, boards, Jupyter notebooks and images. */
 export const opens = (path: string) => !!noteFormat(path) || /\.(pdf|canvas|ipynb)$/i.test(path) || isImageFile(path);
 
@@ -159,7 +190,7 @@ function FileLabel({ name }: { name: string }) {
 }
 
 function FolderItem({ folder, depth, ...props }: Props & { folder: FileEntry; depth: number }) {
-  const { openFolders, onToggleFolder, onSelect, selected, renaming, onFileMenu, dropTarget } = props;
+  const { openFolders, onToggleFolder, onSelect, onPick, selected, several, renaming, onFileMenu, dropTarget } = props;
   const expanded = openFolders.has(folder.path);
   const label = (
     <>
@@ -174,7 +205,7 @@ function FolderItem({ folder, depth, ...props }: Props & { folder: FileEntry; de
         if (!onFileMenu) return;
         event.preventDefault();
         event.stopPropagation();
-        onSelect?.(folder.path);
+        selectForMenu(props, folder.path);
         onFileMenu(folder.path, { x: event.clientX, y: event.clientY }, true);
       }}
       className={`rounded-md ${dropTarget === folder.path ? "bg-sky-50 ring-1 ring-sky-300 ring-inset" : ""}`}
@@ -190,16 +221,26 @@ function FolderItem({ folder, depth, ...props }: Props & { folder: FileEntry; de
           data-kind="folder"
           title={folder.name}
           aria-expanded={expanded}
-          onClick={() => {
+          aria-pressed={several?.has(folder.path) || undefined}
+          onMouseDown={keepTextUnselected}
+          onClick={(event) => {
+            const how = picks(event);
+            if (how) return onPick?.(folder.path, how);
             onSelect?.(folder.path);
+            // (A Mac's web view doesn't focus a button clicked: the keyboard, and pasting, act on it.)
+            event.currentTarget.focus();
             onToggleFolder(folder.path);
           }}
           draggable
-          onDragStart={(event) => startDragging(event, folder.path, true)}
+          onDragStart={(event) => startDragging(event, folder.path, props, true)}
           onDragEnd={endDragging}
           {...dropOn(props, folder.path)}
           className={`${row} w-full text-left outline-none hover:bg-neutral-100 focus-visible:ring-1 focus-visible:ring-sky-400 ${
-            folder.path === selected ? "bg-neutral-50 ring-1 ring-neutral-200 ring-inset" : ""
+            several?.has(folder.path)
+              ? "bg-sky-50"
+              : folder.path === selected && !several?.size
+                ? "bg-neutral-50 ring-1 ring-neutral-200 ring-inset"
+                : ""
           }`}
           style={{ paddingLeft: indent(depth) }}
         >
@@ -229,6 +270,8 @@ function NameField({ fileName, renaming, folder }: { fileName: string; renaming:
   useEffect(() => {
     input.current?.focus();
     input.current?.select();
+    // (Selecting it doesn't bring it in view in a Mac's web view.)
+    input.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
 
   async function save() {
@@ -264,7 +307,7 @@ function NameField({ fileName, renaming, folder }: { fileName: string; renaming:
             }
           }}
           onBlur={save}
-          className={`min-w-0 flex-1 rounded-sm bg-white px-1 outline-none ring-1 ${
+          className={`min-w-0 flex-1 scroll-my-10 rounded-sm bg-white px-1 outline-none ring-1 ${
             error ? "ring-red-400" : "ring-neutral-300 focus:ring-neutral-400"
           }`}
         />
@@ -282,7 +325,8 @@ function NameField({ fileName, renaming, folder }: { fileName: string; renaming:
   );
 }
 
-const row = "flex items-center gap-1.5 rounded-md py-1 pr-2 text-sm text-neutral-700";
+// (Scrolled to, a row isn't right at the edge.)
+const row = "scroll-my-10 flex items-center gap-1.5 rounded-md py-1 pr-2 text-sm text-neutral-700";
 
 const indent = (depth: number) => `${0.25 + depth * 0.875}rem`;
 
@@ -300,6 +344,12 @@ function fileIcon(name: string) {
       return mdiDraw;
     case "ipynb":
       return mdiNotebookOutline;
+    case "url":
+    case "webloc":
+      return mdiLinkVariant;
+    case "html":
+    case "htm":
+      return mdiWeb;
     case "csv":
     case "tsv":
     case "xlsx":

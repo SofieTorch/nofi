@@ -76,6 +76,8 @@ export function setUpFakeBackend() {
   vi.mocked(api.noteLinks).mockResolvedValue([]);
   vi.mocked(api.openUrl).mockResolvedValue();
   vi.mocked(api.openFile).mockResolvedValue();
+  vi.mocked(api.openLink).mockResolvedValue();
+  vi.mocked(api.createLink).mockImplementation(async (folder, name) => `${folder ? `${folder}/` : ""}${name}.url`);
   vi.mocked(api.saveAsset).mockImplementation(async (name) => `assets/${name}`);
   vi.mocked(api.pickImage).mockResolvedValue(null);
   vi.mocked(api.importAsset).mockImplementation(async (path) => `assets/${path.split("/").pop()}`);

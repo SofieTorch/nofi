@@ -1,4 +1,4 @@
-import { mdiFilePlusOutline, mdiFolderPlusOutline, mdiPencilOutline, mdiTrashCanOutline } from "@mdi/js";
+import { mdiDockRight, mdiFilePlusOutline, mdiFolderPlusOutline, mdiLinkPlus, mdiPencilOutline, mdiTrashCanOutline } from "@mdi/js";
 import { Menu } from "../ui/Menu";
 
 type Props = {
@@ -6,29 +6,36 @@ type Props = {
   at: { x: number; y: number };
   /** What was right-clicked: a file, a folder, or the empty space below the files. */
   on: "file" | "folder" | "space";
+  /** How many items it's about, when it's several selected ones: they can only be deleted. */
+  items?: number;
+  /** Opens the file in a new pane, if the app opens such files. */
+  onOpenInNewPane?: () => void;
   onNewNote: () => void;
   onNewFolder: () => void;
+  onNewLink: () => void;
   onRename: () => void;
   onDelete: () => void;
   onClose: () => void;
 };
 
-/** The right-click menu of a file, a folder (new notes and folders go in it), or the empty space (they go at the top). */
-export function FileMenu({ at, on, onNewNote, onNewFolder, onRename, onDelete, onClose }: Props) {
+/** The right-click menu of a file, a folder (new notes, folders and links go in it), or the empty space (they go at the top). */
+export function FileMenu({ at, on, items, onOpenInNewPane, onNewNote, onNewFolder, onNewLink, onRename, onDelete, onClose }: Props) {
   const making = [
     { label: "New note", icon: mdiFilePlusOutline, run: onNewNote },
     { label: "New folder", icon: mdiFolderPlusOutline, run: onNewFolder },
+    { label: "New link", icon: mdiLinkPlus, run: onNewLink },
   ];
+  const opening = onOpenInNewPane ? [{ label: "Open in new pane", icon: mdiDockRight, run: onOpenInNewPane }] : [];
   const changing = [
     { label: "Rename", icon: mdiPencilOutline, run: onRename },
-    { label: "Delete", icon: mdiTrashCanOutline, danger: true, run: onDelete },
+    { label: items ? `Delete ${items} ${items === 1 ? "item" : "items"}` : "Delete", icon: mdiTrashCanOutline, danger: true, run: onDelete },
   ];
   return (
     <Menu
-      label={on === "folder" ? "Folder" : on === "file" ? "File" : "Files"}
+      label={items ? "Selection" : on === "folder" ? "Folder" : on === "file" ? "File" : "Files"}
       at={at}
       onClose={onClose}
-      items={on === "file" ? changing : on === "folder" ? [...making, ...changing] : making}
+      items={items ? changing.slice(-1) : on === "file" ? [...opening, ...changing] : on === "folder" ? [...making, ...changing] : making}
     />
   );
 }
