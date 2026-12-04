@@ -72,6 +72,10 @@ tempfile = "3.27.0"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder", "NSAnimation", "NSAnimationContext"] }
 objc2 = "0.6.5"
 
+# On Linux: the clipboard, and the trackpad's pinch, from GTK (the toolkit the window is made with).
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"

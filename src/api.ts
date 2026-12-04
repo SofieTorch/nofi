@@ -91,6 +91,39 @@ export function onMenuAction(handler: (action: MenuAction) => void): Promise<Unl
   return listen<MenuAction>("menu", (event) => handler(event.payload));
 }
 
+/** What the menu bar the app draws itself (on Linux) shows: which items can be chosen, which are checked. */
+export type MenuState = {
+  workspaceOpen: boolean;
+  explorerPinned: boolean;
+  showingPages: boolean;
+};
+
+export function getMenuState(): Promise<MenuState> {
+  return invoke("menu_state");
+}
+
+/** Calls `handler` whenever what the menu shows changes (a workspace opened, the explorer pinned…). */
+export function onMenuState(handler: (state: MenuState) => void): Promise<UnlistenFn> {
+  return listen<MenuState>("menu-state", (event) => handler(event.payload));
+}
+
+/** Chooses an item of the app's menu, as the native menu does: `onMenuAction`'s handlers get it. */
+export function chooseMenuItem(id: MenuAction | "close-window"): Promise<void> {
+  return invoke("menu_action", { id });
+}
+
+/** The clipboard's text, read by the app (on Linux the page can't read it): null if there's none. */
+export function readClipboardText(): Promise<string | null> {
+  return invoke("read_clipboard_text");
+}
+
+/** A trackpad's pinch, on Linux: taken from the window (see `take_pinches` in lib.rs). */
+export type Pinch = { phase: "start" | "change" | "end"; scale: number; x: number; y: number };
+
+export function onPinch(handler: (pinch: Pinch) => void): Promise<UnlistenFn> {
+  return listen<Pinch>("pinch", (event) => handler(event.payload));
+}
+
 /** Calls `handler` whenever files come and go in the open workspace's folder (in any app). */
 export function onFilesChanged(handler: () => void): Promise<UnlistenFn> {
   return listen("files-changed", () => handler());
