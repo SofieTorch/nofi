@@ -5,7 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { message, open, save } from "@tauri-apps/plugin-dialog";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { check } from "@tauri-apps/plugin-updater";
+import { check, type Update } from "@tauri-apps/plugin-updater";
+import { isLinux } from "./ui/platform";
 
 export type Workspace = {
   name: string;
@@ -59,20 +60,39 @@ export type MenuAction =
   | "export-pdf"
   | "check-for-updates";
 
+/** On Linux, an update got but not put in place yet (see `prepareUpdate`). */
+let waitingUpdate: Update | null = null;
+
 /**
  * Looks for a newer version of the app and, if there's one, gets it and puts it in place of this
  * one (it's opened the next time the app is): its version, or null if this one is the latest.
  * Rejects if it can't (offline, say).
+ *
+ * On Linux it's only got: putting it in place waits for `restartApp`. Installed from a .deb or an
+ * .rpm, that asks for the computer's password, which should follow a click on Restart, not come
+ * out of nowhere as the app opens.
  */
 export async function prepareUpdate(): Promise<string | null> {
   const update = await check();
   if (!update) return null;
-  await update.downloadAndInstall();
+  if (isLinux) {
+    await update.download();
+    waitingUpdate = update;
+  } else {
+    await update.downloadAndInstall();
+  }
   return update.version;
 }
 
-/** Restarts the app (into the new version, after an update). */
-export function restartApp(): Promise<void> {
+/**
+ * Restarts the app (into the new version, after an update). On Linux, puts the update in place
+ * first: rejects if it couldn't be (the password wasn't given, say), and the app keeps running.
+ */
+export async function restartApp(): Promise<void> {
+  if (waitingUpdate) {
+    await waitingUpdate.install();
+    waitingUpdate = null;
+  }
   return relaunch();
 }
 

@@ -103,7 +103,11 @@ const menus: { title: string; items: Item[] }[] = [
   },
   {
     title: "Help",
-    items: [{ label: "About Typei", run: () => void getVersion().then((version) => api.showMessage(`Typei ${version}`)) }],
+    items: [
+      { label: "Check for Updates…", action: "check-for-updates" },
+      "separator",
+      { label: "About Typei", run: () => void getVersion().then((version) => api.showMessage(`Typei ${version}`)) },
+    ],
   },
 ];
 
