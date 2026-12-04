@@ -46,8 +46,12 @@ jobs:
           # Both Mac chips, and WebAssembly for Typst's parser in the editor (scripts/build-parser.mjs).
           targets: aarch64-apple-darwin,x86_64-apple-darwin,wasm32-unknown-unknown
 
+      # The compiled crates, from warm-cache.yml (made on main, which a tag's run can read; its own
+      # cache, made under the tag, no other run could: it isn't saved).
       - uses: swatinem/rust-cache@v2
         with:
+          shared-key: release-macos
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             src-tauri -> target
             typst-parser -> target
@@ -106,8 +110,12 @@ jobs:
           # WebAssembly for Typst's parser in the editor (scripts/build-parser.mjs).
           targets: wasm32-unknown-unknown
 
+      # The compiled crates, from warm-cache.yml (made on main, which a tag's run can read; its own
+      # cache, made under the tag, no other run could: it isn't saved).
       - uses: swatinem/rust-cache@v2
         with:
+          shared-key: release-linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
           workspaces: |
             src-tauri -> target
             typst-parser -> target
